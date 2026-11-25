@@ -1,31 +1,17 @@
-# tw-budget-picks：台股預算選股 Skill
+# tw-budget-picks：台股預算選股系統
 
 輸入預算，系統先判斷大盤該**做多、觀望還是偏空**，再告訴你「買哪幾檔、各買幾股、停損在哪、最多虧多少」。
 專為預算不多的大學生設計，支援零股，也可以輸入任何金額。
 
-選股規則來自 Stan Weinstein 的階段分析法，沿用本專案的 `tw_stage2_v5.py` 篩選程式。整套流程由 Claude Code 的 1 個 Skill 加 5 個 Agent 組成。
+選股規則來自 Stan Weinstein 的階段分析法，沿用本專案的 `tw_stage2_v5.py` 篩選程式。整套流程分成 5 個 Agent，各自負責一段工作。
 
 > ⚠️ 本專案為課堂專題，僅供投資學習與模擬，不構成任何投資建議。
 
 ---
 
-## 使用範例
+## 範例結果
 
-在專案根目錄開啟 Claude Code，輸入：
-
-```
-/tw-budget-picks 30000 mixed mid
-```
-
-| 參數 | 說明 | 選項 |
-|---|---|---|
-| 預算 | 任何金額（元） | 例如 `10000`、`30000`、`1000000` |
-| 模式 | 要買什麼 | `mixed` 混合（預設）、`etf`、`stock` |
-| 可承受虧損 | 全部停損時最多虧預算的幾 % | `low` 5%、`mid` 10%（預設）、`high` 20% |
-
-參數也可以省略，直接說「我有 3 萬可以買什麼？」，Claude 會再問缺少的資訊。
-
-**2026-11-25 實際執行結果（預算 3 萬、混合模式、可承受虧損 10%）：**
+2026-11-25 實際執行（預算 3 萬、混合模式、可承受虧損 10%）：
 
 > 大盤方向不明，建議觀望：只投入一半預算，其餘保留現金。
 
@@ -42,7 +28,7 @@
 
 ## 安裝
 
-需要 Python 3.12 與 [Claude Code](https://claude.com/claude-code)。
+需要 Python 3.12。
 
 ```bash
 git clone https://github.com/williechen27/tw-budget-picks.git
@@ -62,35 +48,69 @@ export TW_PYTHON=/path/to/your/python
 
 ---
 
+## 使用方式
+
+依序執行 5 個步驟，每一步的結果存成 JSON，交給下一步使用：
+
+```bash
+S=.claude/skills/tw-budget-picks/scripts
+R=$($S/run.sh new_run.py)            # 建立本次執行的資料夾
+
+# ① 資料檢查
+$S/run.sh data_check.py --refresh --out $R/data.json
+
+# ② 大盤方向（long 做多／neutral 觀望／short 偏空）
+$S/run.sh market_regime.py --out $R/market.json
+DIR=$(python -c "import json;print(json.load(open('$R/market.json'))['direction'])")
+
+# ③ 選股（偏空時想用反向 ETF 做空，再加 --want-short）
+$S/run.sh pick.py --mode mixed --direction $DIR --out $R/picks.json
+
+# ④ 配置風控
+$S/run.sh allocate.py --budget 30000 --risk mid --max-loss-pct 10 \
+  --market $R/market.json --picks $R/picks.json --out $R/alloc.json
+
+# ⑤ 產生報告（輸出到 output/budget_picks_<日期>.html）
+$S/run.sh report.py --run-dir $R
+```
+
+| 參數 | 說明 | 選項 |
+|---|---|---|
+| `--budget` | 預算（元），任何金額 | 例如 `10000`、`30000`、`1000000` |
+| `--mode` | 要買什麼 | `mixed` 混合（預設）、`etf`、`stock` |
+| `--risk` | 風險等級，影響核心 ETF 比例 | `low`、`mid`（預設）、`high` |
+| `--max-loss-pct` | 全部停損時最多可虧預算的幾 %，超過會發出警告 | 建議 `low`=5、`mid`=10、`high`=20 |
+
+報告裡「白話解說」一節，請寫在 `$R/review.md`（Markdown）後再執行第 ⑤ 步；沒有這個檔案，報告會顯示「尚未產生解說」。
+
+---
+
 ## 運作方式
 
 ```
 使用者輸入（預算、模式、可承受虧損）
         │
-  Skill 主流程 ─── .claude/skills/tw-budget-picks/SKILL.md
-        │
   ┌─────┴─────┐
- ① 資料      ② 市場環境        ← 兩者同時執行
+ ① 資料      ② 市場環境        ← 兩者互不相依，可同時執行
   └─────┬─────┘
  ③ 選股
         │
- ④ 配置風控  ◀──┐ 審核不通過就退回重算（最多 1 次）
+ ④ 配置風控  ◀──┐ 審核不通過就退回重算
         │       │
  ⑤ 審核解說 ────┘
         │
    HTML 報告  output/budget_picks_<日期>.html
 ```
 
-**設計原則：數字一律由 Python 計算，Agent 只負責判斷、檢查和解說。** 這樣可以避免 AI 編出不存在的股價或停損價。
-Agent 之間用 JSON 檔交接，每次執行的檔案存在 `output/skill_runs/<時間>/`。
+**設計原則：數字一律由程式計算，判斷和解說另外處理。** 每次執行的 JSON 存在 `output/skill_runs/<時間>/`，方便檢查每一步的結果。
 
 | Agent | 負責什麼 | 腳本 | 輸出 |
 |---|---|---|---|
-| ① 資料 `tw-data` | 確認資料是最新的；和證交所官方收盤價交叉比對 | `data_check.py` | `data.json` |
-| ② 市場環境 `tw-market` | 判斷大盤在第幾個 Stage，以及多少股票在上升期／下跌期 | `market_regime.py` | `market.json` |
-| ③ 選股 `tw-picker` | 用 Stage 2 規則挑個股與 ETF，標出趨勢不穩的候選 | `pick.py` | `picks.json` |
-| ④ 配置風控 `tw-allocator` | 換算整張／零股、手續費、停損價、最大虧損，限制產業集中 | `allocate.py` | `alloc.json` |
-| ⑤ 審核解說 `tw-reviewer` | 從反方角度挑毛病，用白話寫解說，產出報告 | `report.py` | `review.md`、HTML |
+| ① 資料 | 確認資料是最新的；和證交所官方收盤價交叉比對 | `data_check.py` | `data.json` |
+| ② 市場環境 | 判斷大盤在第幾個 Stage，以及多少股票在上升期／下跌期 | `market_regime.py` | `market.json` |
+| ③ 選股 | 用 Stage 2 規則挑個股與 ETF，附上白話理由 | `pick.py` | `picks.json` |
+| ④ 配置風控 | 換算整張／零股、手續費、停損價、最大虧損，限制產業集中 | `allocate.py` | `alloc.json` |
+| ⑤ 審核解說 | 檢查前面的結果是否合理，彙整成報告 | `report.py` | `report.html` |
 
 ### 大盤方向怎麼判斷
 
@@ -98,7 +118,7 @@ Agent 之間用 JSON 檔交接，每次執行的檔案存在 `output/skill_runs/
 |---|---|---|
 | 加權指數 Stage 2，且 ≥ 50% 股票在上升期 | 做多 | 投入 100% |
 | 其他情況 | 觀望 | 投入 50%，其餘保留現金 |
-| 加權指數 Stage 4，且 ≥ 50% 股票在下跌期 | 偏空 | 預設空手；使用者選擇做空時，才配置反向 ETF（最多 30%、最多持有 20 個交易日） |
+| 加權指數 Stage 4，且 ≥ 50% 股票在下跌期 | 偏空 | 預設空手；選擇做空時，才配置反向 ETF（最多 30%、最多持有 20 個交易日） |
 
 ### 個股怎麼挑
 
@@ -110,8 +130,8 @@ Agent 之間用 JSON 檔交接，每次執行的檔案存在 `output/skill_runs/
 ### 怎麼配置
 
 - **預算越多，檔數越多**：1 萬以下 1–2 檔；1–10 萬 2–4 檔；10–50 萬 4–6 檔；50 萬以上 6–10 檔。
-- **混合模式**：核心 ETF 占 50–80%（依可承受虧損調整），其餘買衛星個股。
-- **同一產業最多占衛星部位的 40%。**
+- **混合模式**：核心 ETF 占 50–80%（依風險等級調整），其餘買衛星個股。
+- **同一產業最多占衛星部位的 40%**；ETF 模式中，大盤型 ETF 只留一檔。
 - 手續費用未打折費率估算，整股每筆最低 20 元、零股最低 1 元；證交稅個股 0.3%、ETF 0.1%。這些參數都可以在 `common.py` 調整。
 
 ---
@@ -120,66 +140,57 @@ Agent 之間用 JSON 檔交接，每次執行的檔案存在 `output/skill_runs/
 
 ```
 .
-├── tw_stage2_v5.py          # 每日選股程式（Weinstein Stage 2），Skill 的資料來源
+├── tw_stage2_v5.py          # 每日選股程式（Weinstein Stage 2），本系統的資料來源
 ├── tw_backtest.py           # 實盤推薦回測
 ├── tw_backtest_hist.py      # 2019–2026 歷史回測
 ├── requirements.txt
-└── .claude/
-    ├── agents/              # 5 個 Agent 的定義
-    │   ├── tw-data.md
-    │   ├── tw-market.md
-    │   ├── tw-picker.md
-    │   ├── tw-allocator.md
-    │   └── tw-reviewer.md
-    └── skills/tw-budget-picks/
-        ├── SKILL.md         # 主流程
-        └── scripts/
-            ├── common.py        # 共用設定：手續費、停損、ETF 名單、預算級距
-            ├── run.sh           # 自動挑選 Python 環境
-            ├── new_run.py
-            ├── data_check.py
-            ├── market_regime.py
-            ├── pick.py
-            ├── allocate.py
-            └── report.py
+└── .claude/skills/tw-budget-picks/scripts/
+    ├── common.py            # 共用設定：手續費、停損、ETF 名單、預算級距
+    ├── run.sh               # 自動挑選 Python 環境
+    ├── new_run.py           # 建立執行資料夾
+    ├── data_check.py        # ① 資料
+    ├── market_regime.py     # ② 市場環境
+    ├── pick.py              # ③ 選股
+    ├── allocate.py          # ④ 配置風控
+    └── report.py            # ⑤ 報告
 ```
 
 `output/`（資料庫、報告、log）不放進 git，每個人在自己的電腦上產生。
 
-### 不經 Claude，單獨測試腳本
+---
 
-```bash
-S=.claude/skills/tw-budget-picks/scripts
-R=$($S/run.sh new_run.py)
-$S/run.sh data_check.py    --out $R/data.json
-$S/run.sh market_regime.py --out $R/market.json
-$S/run.sh pick.py          --mode mixed --direction neutral --out $R/picks.json
-$S/run.sh allocate.py      --budget 30000 --risk mid --max-loss-pct 10 \
-                           --market $R/market.json --picks $R/picks.json --out $R/alloc.json
-$S/run.sh report.py        --run-dir $R
-```
+## 資料來源
+
+| 資料 | 來源 | 用途 |
+|---|---|---|
+| 個股、ETF、加權指數日K | Yahoo Finance（`yfinance`） | **唯一的股價來源**，所有計算都用這份資料 |
+| 上市股票每日收盤價 | 證交所 OpenAPI 全市場日報 | **只用來核對**：與資料庫同一天的收盤價比對，差異超過 1% 就發出警告 |
+
+注意事項：
+
+- Yahoo 盤中回傳的是還在變動的價格，**14:30 以後**的資料才算定案。
+- 證交所資料晚一天更新，所以核對的是前一個交易日；上櫃股票目前沒有核對。
+- Yahoo 抓不到資料時，系統只會回報「資料過期」，**不會自動改用官方資料**（見下方待辦）。
+
+## 回測結果
+
+2019–2026，95 檔大型股，10 檔持股，含交易成本：
+
+| 策略 | 年化報酬 | Sharpe | 最大回撤 |
+|---|---|---|---|
+| 目前規則（越接近 58 分越優先） | 約 33% | 約 2.0 | 小於 −20% |
+| 舊規則（分數越高越優先） | 26.1% | 1.61 | −20.5% |
+| 0050 買進持有 | 29.0% | 1.32 | −33.8% |
+
+**目前規則在回測中報酬略勝 0050，主要優勢是跌得比較少。** 但回測用的是「現在的」大型股名單，有存活者偏差，實際表現可能較差。
+勝率不到一半，主要靠少數大漲股獲利，所以一定要守停損。
 
 ---
 
-## 資料來源與回測
+## 已知限制與待辦（給組員迭代）
 
-- **股價**：Yahoo Finance（`yfinance`），盤後 14:30 以後才是定案資料。
-- **交叉比對**：證交所 OpenAPI 全市場日報。證交所資料會晚一天，所以比對的是前一個交易日。
-- **回測**（2019–2026，95 檔大型股，10 檔持股，含交易成本）：
-
-  | 策略 | 年化報酬 | Sharpe | 最大回撤 |
-  |---|---|---|---|
-  | 目前規則（越接近 58 分越優先） | 約 33% | 約 2.0 | 小於 −20% |
-  | 舊規則（分數越高越優先） | 26.1% | 1.61 | −20.5% |
-  | 0050 買進持有 | 29.0% | 1.32 | −33.8% |
-
-  **目前規則在回測中報酬略勝 0050，主要優勢是跌得比較少。** 但回測用的是「現在的」大型股名單，有存活者偏差，實際表現可能較差。
-  勝率不到一半，主要靠少數大漲股獲利，所以一定要守停損。
-
----
-
-## 已知限制（給組員迭代）
-
+- [ ] **混合資料來源**：Yahoo 失敗時改用證交所／櫃買中心官方日報補資料，並加入融資、三大法人資料。
+- [ ] **上櫃股票核對**：目前只核對上市股票。
 - [ ] **做空規則未回測**：「50% 股票在同一 Stage」的門檻、反向 ETF 規則都是暫定值。
 - [ ] **RS 基準偏差**：個股用還原權值價，加權指數不含息，高殖利率股的 RS 會偏高。可改用 0050 還原價當基準。
 - [ ] **產業分類不一致**：「金融」與「銀行」被當成不同產業，產業上限會漏掉。
@@ -199,8 +210,8 @@ $S/run.sh report.py        --run-dir $R
 **Q：執行時說找不到資料庫？**
 先執行 `python tw_stage2_v5.py --force`。
 
-**Q：`/tw-budget-picks` 沒出現，或找不到 Agent？**
-Skill 和 Agent 在 Claude Code 啟動時載入。請在專案根目錄重新開啟 Claude Code。
+**Q：資料檢查說資料過期？**
+如果當天是國定假日（台股休市）可以忽略。否則加上 `--refresh` 重跑 `data_check.py`，它會在 14:30 以後自動補抓資料。
 
 **Q：macOS 排程（launchd）更新系統後就不跑了？**
 到「系統設定 → 隱私權與安全性 → 完整取用磁碟」加入 Python 和 `/usr/bin/caffeinate`。
