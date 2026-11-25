@@ -1358,6 +1358,26 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         log.info("下載加權指數 (^TWII)...")
         dl = ParallelDownloader(Config.YF_DOWNLOAD_WORKERS)
         bench = dl.download_index("^TWII")
+
+        # ── 混合資料來源：Yahoo 為主，官方資料補當日缺口 ────────
+        import tw_official as off
+        today_date = datetime.strptime(today, "%Y-%m-%d").date()
+        store      = off.PriceStore(cache.conn)
+        official   = off.OfficialDay(today_date)
+        src_stats  = {"yahoo": 0, "official": 0, "missing": 0}
+        if not bench.empty:
+            store.save(off.INDEX_CODE, bench, "yahoo")
+        yahoo_latest = bench.index[-1].date() if not bench.empty else None
+        if yahoo_latest != today_date and today_date.weekday() < 5:
+            twii = official.twii_close()
+            hist = store.load(off.INDEX_CODE)
+            if twii and len(hist) >= 260:
+                bench = off.append_bar(hist, today_date, {"close": twii})[["close"]]
+                store.save(off.INDEX_CODE, bench.tail(1), "official")
+                log.warning(f"⚠️ Yahoo 缺今日加權指數，改用證交所官方收盤 {twii:,.2f}")
+            elif twii:
+                log.warning("⚠️ Yahoo 缺今日加權指數，但本機價格庫歷史不足，無法用官方資料補上")
+
         if bench.empty:
             log.error(
                 "❌ 無法下載加權指數\n"
@@ -1376,7 +1396,6 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         # 今天確實開盤但 Yahoo 資料還沒更新。跳過本次執行，
         # 不寫入任何資料表，避免污染持續性篩選的計數。
         bench_latest = bench.index[-1].date()
-        today_date   = datetime.strptime(today, "%Y-%m-%d").date()
         if bench_latest != today_date:
             if today_date.weekday() >= 5:  # 週六=5, 週日=6
                 log.info(
@@ -1406,6 +1425,38 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         all_dfs = {}
         for ticker, df in raw_data.items():
             all_dfs[ticker.split(".")[0]] = df
+
+        # Yahoo 成功的資料存進本機價格庫；缺今日 K 棒的，用官方當日行情補上
+        for s in stocks:
+            code = s["code"]
+            df = all_dfs.get(code)
+            if df is not None and not df.empty:
+                store.save(code, df, "yahoo")
+            if df is not None and not df.empty and df.index[-1].date() == today_date:
+                src_stats["yahoo"] += 1
+                continue
+            bar = official.bar(code, s.get("market", "上市"))
+            base = df if df is not None and not df.empty else store.load(code)
+            if bar and len(base) >= 50:
+                all_dfs[code] = off.append_bar(base, today_date, bar)
+                store.save(code, all_dfs[code].tail(1), "official")
+                src_stats["official"] += 1
+            else:
+                src_stats["missing"] += 1
+                if df is None or df.empty:
+                    all_dfs.pop(code, None)
+        log.info(f"資料來源：Yahoo {src_stats['yahoo']} 檔、官方補當日 {src_stats['official']} 檔、"
+                 f"缺資料 {src_stats['missing']} 檔")
+
+        # 官方籌碼資料：三大法人買賣超、融資融券（上市）
+        # 融資融券約晚上 9 點才公布，所以同時補抓前一個交易日的完整資料
+        try:
+            prev_date = bench.index[-2].date() if len(bench) > 1 else None
+            for d in [x for x in (prev_date, today_date) if x]:
+                n = store.save_chips(d, off.twse_institutional(d), off.twse_margin(d))
+                log.info(f"籌碼資料 {d}：{n} 檔（三大法人、融資融券）")
+        except Exception as e:
+            log.warning(f"籌碼資料下載失敗（不影響選股）：{e}")
 
         stock_list = stocks
 

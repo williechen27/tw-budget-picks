@@ -54,6 +54,37 @@ def reasons_for(r: dict, show_rs: bool = True) -> list[str]:
     return out
 
 
+def chip_info(conn, codes: list[str]) -> dict[str, dict]:
+    """官方籌碼資料：最新一天的三大法人買賣超，以及最新一天有公布的融資增減（上市股票）。"""
+    if not conn.execute("SELECT name FROM sqlite_master WHERE name='chips'").fetchone():
+        return {}
+    out = {}
+    for code in codes:
+        inst = conn.execute("SELECT date, inst_net FROM chips WHERE code=? AND inst_net IS NOT NULL "
+                            "ORDER BY date DESC LIMIT 1", (code,)).fetchone()
+        marg = conn.execute("SELECT date, margin_change FROM chips WHERE code=? AND margin_change "
+                            "IS NOT NULL ORDER BY date DESC LIMIT 1", (code,)).fetchone()
+        info = {}
+        if inst:
+            info["inst_date"], info["inst_net_lots"] = inst[0], round(inst[1] / 1000)
+        if marg:
+            info["margin_date"], info["margin_change_lots"] = marg[0], round(marg[1])
+        if info:
+            out[code] = info
+    return out
+
+
+def chip_reason(info: dict) -> str | None:
+    parts = []
+    if "inst_net_lots" in info:
+        n = info["inst_net_lots"]
+        parts.append(f"三大法人{info['inst_date'][5:]}{'買超' if n >= 0 else '賣超'} {abs(n):,} 張")
+    if "margin_change_lots" in info:
+        n = info["margin_change_lots"]
+        parts.append(f"融資{info['margin_date'][5:]}{'增加' if n >= 0 else '減少'} {abs(n):,} 張")
+    return "、".join(parts) + "（僅供參考，未納入評分）" if parts else None
+
+
 def pick_stocks(top: int) -> tuple[list[dict], str]:
     import tw_stage2_v5 as tw
     target = tw.Config.TARGET_SCORE or 0
@@ -83,9 +114,16 @@ def pick_stocks(top: int) -> tuple[list[dict], str]:
     df["dist"] = (df["s2score"] - target).abs()
     df = df.sort_values(["appear", "dist"], ascending=[False, True]).head(top)
 
+    with connect_db() as conn:
+        chips = chip_info(conn, list(df["code"]))
+
     out = []
     for r in df.to_dict("records"):
         m = meta.get(r["code"], {})
+        chip = chips.get(r["code"], {})
+        reasons = reasons_for(r)
+        if chip_reason(chip):
+            reasons.append(chip_reason(chip))
         out.append({
             "type": "stock",
             "code": r["code"],
@@ -100,7 +138,8 @@ def pick_stocks(top: int) -> tuple[list[dict], str]:
             "pct_vs_ma150": round(float(r["pct_vs_ma150"]), 2),
             "rs_line": round(float(r["rs_line"]), 4),
             "breakout_days": int(r["breakout_days"]),
-            "reasons": reasons_for(r),
+            "chips": chip,
+            "reasons": reasons,
         })
     return out, latest
 

@@ -70,7 +70,7 @@ def render(run: Path) -> str:
         f"<td>{o['price']}</td><td>{fmt(o['qty'])} 股<br><small>{html.escape(o['order_note'])}</small></td>"
         f"<td>{fmt(o['total_paid'])}</td><td class='neg'>{o['stop_price']}</td>"
         f"<td class='neg'>-{fmt(o['max_loss_if_stopped'])}</td>"
-        f"<td><small>{'<br>'.join(html.escape(x) for x in o['reasons'][:3])}</small></td></tr>"
+        f"<td><small>{'<br>'.join(html.escape(x) for x in o['reasons'])}</small></td></tr>"
         for o in alloc["orders"]
     ) or "<tr><td colspan='8'>本次不建議買進任何標的，全部保留現金。</td></tr>"
 

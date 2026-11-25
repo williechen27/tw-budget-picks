@@ -46,7 +46,9 @@ def build(run: Path, max_loss_pct: float | None) -> str:
     if market["direction"] == "neutral":
         lines.append("- **觀望**代表方向不明確，所以只投入一半預算，另一半留著等更清楚的機會。")
     for o in orders:
-        reasons = "；".join(o["reasons"][:2]) if o["reasons"] else "依規則選入"
+        chip = [r for r in o["reasons"] if "三大法人" in r or "融資" in r]
+        tech = [r for r in o["reasons"] if r not in chip]
+        reasons = "；".join(tech[:2] + chip) if o["reasons"] else "依規則選入"
         role = {"core": "核心", "satellite": "衛星", "etf": "ETF", "inverse": "反向 ETF"}.get(o["role"], "")
         lines.append(f"- **{o['code']} {o['name']}**（{role}）：{reasons}。")
     if any(o["role"] == "core" for o in orders):

@@ -1,5 +1,5 @@
 """
-① 資料 Agent 使用：檢查資料是否最新，並與證交所官方收盤價交叉比對。
+① 資料 Agent 使用：檢查資料是否最新，並與證交所／櫃買中心官方收盤價交叉比對（同一天）。
 
 用法：
     run.sh data_check.py [--refresh] [--out 檔案]
@@ -13,11 +13,9 @@ import subprocess
 import sys
 from datetime import date, datetime, timedelta
 
-import requests
 
 from common import DB_PATH, OUTPUT_DIR, PROJECT_DIR, connect_db, dump
 
-TWSE_DAY_ALL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 DIFF_WARN = 0.01      # 收盤價差超過 1% 視為異常
 CLOSE_READY = (14, 30)
 
@@ -38,50 +36,33 @@ def db_latest_date() -> str | None:
     return row[0] if row else None
 
 
-def roc_to_iso(s: str) -> str:
-    y, m, d = int(s[:-4]), int(s[-4:-2]), int(s[-2:])
-    return date(y + 1911, m, d).isoformat()
-
-
-def twse_crosscheck() -> dict:
-    """抓證交所全市場日報，跟資料庫同一天的收盤價比對。"""
-    try:
-        r = requests.get(TWSE_DAY_ALL, timeout=20)
-        r.raise_for_status()
-        rows = r.json()
-    except Exception as e:
-        return {"ok": None, "error": f"證交所 API 無法連線：{e}"}
-    if not rows:
-        return {"ok": None, "error": "證交所 API 回傳空資料"}
-
-    twse_date = roc_to_iso(rows[0]["Date"])
-    official = {}
-    for x in rows:
-        try:
-            official[x["Code"]] = float(x["ClosingPrice"])
-        except (ValueError, KeyError):
-            continue
+def official_crosscheck(d: str) -> dict:
+    """用證交所／櫃買中心「同一天」的官方收盤價，核對資料庫的收盤價（上市＋上櫃）。"""
+    import tw_official as off
+    official = off.OfficialDay(date.fromisoformat(d)).all_quotes()
+    if official.empty:
+        return {"ok": None, "date": d, "error": f"官方 {d} 行情尚未公布或無法連線"}
+    off_close = dict(zip(official["code"], official["close"]))
 
     with connect_db() as conn:
-        db_rows = conn.execute(
-            "SELECT code, close FROM indicators WHERE date=?", (twse_date,)
-        ).fetchall()
-    if not db_rows:
-        return {"ok": None, "twse_date": twse_date,
-                "error": f"資料庫沒有 {twse_date} 的資料可比對"}
+        db_rows = conn.execute("SELECT code, close FROM indicators WHERE date=?", (d,)).fetchall()
+        src = dict(conn.execute(
+            "SELECT source, COUNT(*) FROM prices WHERE date=? GROUP BY source", (d,)
+        ).fetchall()) if conn.execute(
+            "SELECT name FROM sqlite_master WHERE name='prices'").fetchone() else {}
 
     mismatches, compared = [], 0
     for code, close in db_rows:
-        if code not in official or not close:
+        if code not in off_close or not close:
             continue
         compared += 1
-        diff = abs(close - official[code]) / official[code]
+        diff = abs(close - off_close[code]) / off_close[code]
         if diff > DIFF_WARN:
             mismatches.append({"code": code, "db_close": round(close, 2),
-                               "twse_close": official[code],
+                               "official_close": off_close[code],
                                "diff_pct": round(diff * 100, 2)})
-    return {"ok": not mismatches, "twse_date": twse_date,
-            "compared": compared, "mismatches": mismatches}
+    return {"ok": not mismatches, "date": d, "compared": compared,
+            "mismatches": mismatches, "price_sources": src}
 
 
 def main() -> None:
@@ -111,7 +92,7 @@ def main() -> None:
         last_success = p.read_text().strip()
 
     stale = latest is None or latest < expected
-    cross = twse_crosscheck()
+    cross = official_crosscheck(latest) if latest else {"ok": None, "error": "資料庫沒有資料"}
 
     issues = []
     if stale:
@@ -120,6 +101,9 @@ def main() -> None:
         issues.append(f"{len(cross['mismatches'])} 檔收盤價與證交所差異超過 {DIFF_WARN:.0%}")
     if cross.get("ok") is None:
         issues.append(cross.get("error", "無法交叉比對"))
+    n_off = cross.get("price_sources", {}).get("official", 0)
+    if n_off:
+        issues.append(f"{latest} 有 {n_off} 檔的當日價格來自官方資料（Yahoo 當天缺資料），已自動補上")
 
     dump({
         "agent": "data",
@@ -131,7 +115,7 @@ def main() -> None:
         "stale": stale,
         "refreshed": refreshed,
         "refresh_log_tail": refresh_log,
-        "twse_crosscheck": cross,
+        "official_crosscheck": cross,
         "usable": latest is not None and cross.get("ok") is not False,
         "issues": issues,
     }, args.out)
