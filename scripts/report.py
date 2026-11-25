@@ -3,7 +3,8 @@
 
 用法：
     run.sh report.py --run-dir output/skill_runs/<時間>
-需要的檔案：data.json、market.json、picks.json、alloc.json、review.md（解說文字，Markdown）
+需要的檔案：data.json、market.json、picks.json、alloc.json；
+review.md（解說文字）若不存在，會用 explain.py 依規則自動產生
 輸出：<run-dir>/report.html，並複製一份到 output/budget_picks_<日期>.html
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import shutil
 from pathlib import Path
 
 from common import OUTPUT_DIR, load, today_str
+from explain import write_review
 
 DISCLAIMER = ("本報告由課堂專題的程式自動產生，僅供投資學習與模擬使用，"
               "不構成任何投資建議。股市有風險，請自行判斷並承擔損益。")
@@ -138,6 +140,8 @@ def main() -> None:
     ap.add_argument("--run-dir", required=True)
     args = ap.parse_args()
     run = Path(args.run_dir)
+    if not (run / "review.md").exists():
+        write_review(run)          # 沒有人工／AI 解說時，用規則版自動產生
     out = run / "report.html"
     out.write_text(render(run), encoding="utf-8")
     copy = OUTPUT_DIR / f"budget_picks_{today_str()}.html"

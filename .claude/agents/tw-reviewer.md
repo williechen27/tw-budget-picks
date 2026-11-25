@@ -35,7 +35,7 @@ tools: Bash, Read, Write
 ## 三、產生報告
 
 ```
-.claude/skills/tw-budget-picks/scripts/run.sh report.py --run-dir <RUN_DIR>
+scripts/run.sh report.py --run-dir <RUN_DIR>
 ```
 
 ## 回報格式（給主流程）

@@ -10,7 +10,7 @@ tools: Bash, Read
 
 1. 執行（在專案根目錄）：
    ```
-   .claude/skills/tw-budget-picks/scripts/run.sh market_regime.py --out <RUN_DIR>/market.json
+   scripts/run.sh market_regime.py --out <RUN_DIR>/market.json
    ```
 2. 讀 market.json。方向（direction）與投入比例（exposure）由腳本規則決定，**你不能改**：
    - 大盤 Stage 2 且 ≥50% 股票在 Stage 2 → long（做多，投入 100%）

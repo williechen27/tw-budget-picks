@@ -10,7 +10,7 @@ tools: Bash, Read
 
 1. 執行（在專案根目錄）：
    ```
-   .claude/skills/tw-budget-picks/scripts/run.sh data_check.py --refresh --out <RUN_DIR>/data.json
+   scripts/run.sh data_check.py --refresh --out <RUN_DIR>/data.json
    ```
    `<RUN_DIR>` 由呼叫你的人提供。
 2. 讀結果，判斷：

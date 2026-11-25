@@ -10,7 +10,7 @@ tools: Bash, Read
 
 1. 執行（在專案根目錄），參數由主流程提供：
    ```
-   .claude/skills/tw-budget-picks/scripts/run.sh pick.py --mode <stock|etf|mixed> --direction <long|neutral|short> [--want-short] --out <RUN_DIR>/picks.json
+   scripts/run.sh pick.py --mode <stock|etf|mixed> --direction <long|neutral|short> [--want-short] --out <RUN_DIR>/picks.json
    ```
 2. 讀 picks.json，檢查每個候選：
    - `stage_last5` 裡有出現 1、3、4：代表最近才回到上升期，趨勢還不穩，要在回報中點名。

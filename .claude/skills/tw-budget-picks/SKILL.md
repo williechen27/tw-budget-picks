@@ -9,7 +9,7 @@ argument-hint: "[預算] [etf|stock|mixed] [low|mid|high]"
 課堂專題用的投資學習工具。由 5 個 Agent 分工：資料、市場環境、選股、配置風控、審核解說。
 **所有數字由 `scripts/` 裡的 Python 計算；Agent 與你都不能自己編股價、股數或停損價。**
 
-腳本統一用 `.claude/skills/tw-budget-picks/scripts/run.sh <腳本> [參數]` 執行（在專案根目錄）。
+腳本統一用 `scripts/run.sh <腳本> [參數]` 執行（在專案根目錄）。
 
 ## 1. 問清楚需求
 
@@ -26,7 +26,7 @@ argument-hint: "[預算] [etf|stock|mixed] [low|mid|high]"
 ## 2. 建立執行資料夾
 
 ```
-RUN_DIR=$(.claude/skills/tw-budget-picks/scripts/run.sh new_run.py)
+RUN_DIR=$(scripts/run.sh new_run.py)
 ```
 
 ## 3. 資料與市場環境（同時執行）

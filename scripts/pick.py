@@ -21,8 +21,11 @@ from common import ETF_LIST, connect_db, dump, stock_meta
 PERSIST_DAYS = 5
 
 
-def reasons_for(r: dict) -> list[str]:
-    """把指標轉成白話理由（純規則，不經 AI）。"""
+def reasons_for(r: dict, show_rs: bool = True) -> list[str]:
+    """把指標轉成白話理由（純規則，不經 AI）。
+
+    show_rs=False：大盤型與反向 ETF 本身就跟著大盤走，相對強度沒有意義，不顯示。
+    """
     out = []
     bd = r.get("breakout_days")
     if bd is not None and bd >= 0:
@@ -36,7 +39,7 @@ def reasons_for(r: dict) -> list[str]:
             tag = "位置合理" if 1 <= pct <= 15 else ("離均線偏遠，追高風險較大" if pct > 15 else "剛站上均線")
             out.append(f"股價高於 150 日均線 {pct:.1f}%（{tag}）")
     rv = r.get("rs_vs_high")
-    if rv is not None:
+    if show_rs and rv is not None:
         out.append(f"相對強度距離一年高點 {rv:.1f}%"
                    + ("，比大盤強" if rv >= -10 else "，強度普通"))
     vr = r.get("vol_ratio")
@@ -150,7 +153,7 @@ def etf_rows(kinds: set[str]) -> list[dict]:
             "pct_vs_ma150": round(float(r["pct_vs_ma150"]), 2),
             "rs_line": round(float(r["rs_line"]), 4),
             "breakout_days": int(r["breakout_days"]),
-            "reasons": reasons_for(r),
+            "reasons": reasons_for(r, show_rs=e["kind"] not in ("core", "inverse")),
         })
     return rows
 

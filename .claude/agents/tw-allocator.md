@@ -10,7 +10,7 @@ tools: Bash, Read
 
 1. 執行（在專案根目錄），參數由主流程提供：
    ```
-   .claude/skills/tw-budget-picks/scripts/run.sh allocate.py --budget <金額> --risk <low|mid|high> --max-loss-pct <數字> --market <RUN_DIR>/market.json --picks <RUN_DIR>/picks.json --out <RUN_DIR>/alloc.json
+   scripts/run.sh allocate.py --budget <金額> --risk <low|mid|high> --max-loss-pct <數字> --market <RUN_DIR>/market.json --picks <RUN_DIR>/picks.json --out <RUN_DIR>/alloc.json
    ```
 2. 讀 alloc.json，檢查：
    - `warnings` 是否有內容（檔數不足、超過可承受虧損）

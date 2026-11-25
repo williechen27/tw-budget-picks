@@ -19,6 +19,7 @@ import math
 from common import (BOARD_LOT, CORE_RATIO_BY_RISK, FEE_DISCOUNT, FEE_RATE,
                     INDUSTRY_CAP, MAX_FEE_RATIO, MIN_FEE_ODD, SHORT_MAX_HOLD_DAYS,
                     SHORT_MAX_RATIO, STOP_LOSS, TAX_ETF, TAX_STOCK, calc_fee,
+                    industry_group,
                     dump, holdings_for_budget, load)
 
 
@@ -103,7 +104,7 @@ def allocate_pool(cands: list[dict], pool: float, slots: int, role: str,
     for c in cands:
         if len(orders) >= slots:
             break
-        ind = c.get("industry", "")
+        ind = industry_group(c.get("industry", ""))
         if ind_count.get(ind, 0) >= max_per_ind:
             skipped.append({"code": c["code"], "name": c["name"],
                             "reason": f"同產業（{ind}）已達上限"})

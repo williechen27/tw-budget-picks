@@ -13,8 +13,8 @@ from datetime import date, datetime
 from pathlib import Path
 
 # ── 路徑 ──────────────────────────────────────────────────────
-SKILL_DIR = Path(__file__).resolve().parents[1]
-PROJECT_DIR = SKILL_DIR.parents[2]          # .claude/skills/<skill>/ → 專案根目錄
+SCRIPTS_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = SCRIPTS_DIR.parent              # scripts/ → 專案根目錄
 OUTPUT_DIR = PROJECT_DIR / "output"
 DB_PATH = OUTPUT_DIR / "tw_weinstein.db"
 RUNS_DIR = OUTPUT_DIR / "skill_runs"
@@ -98,6 +98,17 @@ def calc_fee(amount: float, odd_lot: bool) -> int:
     fee = amount * FEE_RATE * FEE_DISCOUNT
     floor = MIN_FEE_ODD if odd_lot else MIN_FEE_BOARD
     return int(max(round(fee), floor))
+
+
+# 產業歸類：細分類合併成大類，用於產業集中度檢查
+INDUSTRY_GROUPS = {"銀行": "金融", "保險": "金融", "證券": "金融", "金控": "金融",
+                   "IC設計": "半導體", "封測": "半導體", "記憶體": "半導體",
+                   "航空": "航空航運", "航運": "航空航運",
+                   "電腦": "電腦伺服器", "伺服器": "電腦伺服器", "機殼": "電腦伺服器"}
+
+
+def industry_group(industry: str) -> str:
+    return INDUSTRY_GROUPS.get(industry, industry)
 
 
 def today_str() -> str:

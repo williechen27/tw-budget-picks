@@ -53,7 +53,7 @@ export TW_PYTHON=/path/to/your/python
 依序執行 5 個步驟，每一步的結果存成 JSON，交給下一步使用：
 
 ```bash
-S=.claude/skills/tw-budget-picks/scripts
+S=scripts
 R=$($S/run.sh new_run.py)            # 建立本次執行的資料夾
 
 # ① 資料檢查
@@ -70,7 +70,8 @@ $S/run.sh pick.py --mode mixed --direction $DIR --out $R/picks.json
 $S/run.sh allocate.py --budget 30000 --risk mid --max-loss-pct 10 \
   --market $R/market.json --picks $R/picks.json --out $R/alloc.json
 
-# ⑤ 產生報告（輸出到 output/budget_picks_<日期>.html）
+# ⑤ 審核解說並產生報告（輸出到 output/budget_picks_<日期>.html）
+$S/run.sh explain.py --run-dir $R --max-loss-pct 10
 $S/run.sh report.py --run-dir $R
 ```
 
@@ -81,7 +82,7 @@ $S/run.sh report.py --run-dir $R
 | `--risk` | 風險等級，影響核心 ETF 比例 | `low`、`mid`（預設）、`high` |
 | `--max-loss-pct` | 全部停損時最多可虧預算的幾 %，超過會發出警告 | 建議 `low`=5、`mid`=10、`high`=20 |
 
-報告裡「白話解說」一節，請寫在 `$R/review.md`（Markdown）後再執行第 ⑤ 步；沒有這個檔案，報告會顯示「尚未產生解說」。
+`explain.py` 會依規則自動寫出白話解說 `$R/review.md`，包含結論、選股理由、出場規則和風險提醒。也可以改用自己寫的解說覆蓋這個檔案，再執行 `report.py`。省略 `explain.py` 時，`report.py` 會自動產生。
 
 ---
 
@@ -110,7 +111,7 @@ $S/run.sh report.py --run-dir $R
 | ② 市場環境 | 判斷大盤在第幾個 Stage，以及多少股票在上升期／下跌期 | `market_regime.py` | `market.json` |
 | ③ 選股 | 用 Stage 2 規則挑個股與 ETF，附上白話理由 | `pick.py` | `picks.json` |
 | ④ 配置風控 | 換算整張／零股、手續費、停損價、最大虧損，限制產業集中 | `allocate.py` | `alloc.json` |
-| ⑤ 審核解說 | 檢查前面的結果是否合理，彙整成報告 | `report.py` | `report.html` |
+| ⑤ 審核解說 | 檢查趨勢是否穩定、產業是否集中、虧損是否超過上限，寫成白話解說並彙整成報告 | `explain.py`、`report.py` | `review.md`、`report.html` |
 
 ### 大盤方向怎麼判斷
 
@@ -131,7 +132,7 @@ $S/run.sh report.py --run-dir $R
 
 - **預算越多，檔數越多**：1 萬以下 1–2 檔；1–10 萬 2–4 檔；10–50 萬 4–6 檔；50 萬以上 6–10 檔。
 - **混合模式**：核心 ETF 占 50–80%（依風險等級調整），其餘買衛星個股。
-- **同一產業最多占衛星部位的 40%**；ETF 模式中，大盤型 ETF 只留一檔。
+- **同一產業最多占衛星部位的 40%**。產業先合併成大類再計算，例如「銀行」併入「金融」、「IC設計」併入「半導體」，分類表在 `common.py`。ETF 模式中，大盤型 ETF 只留一檔。
 - 手續費用未打折費率估算，整股每筆最低 20 元、零股最低 1 元；證交稅個股 0.3%、ETF 0.1%。這些參數都可以在 `common.py` 調整。
 
 ---
@@ -144,14 +145,15 @@ $S/run.sh report.py --run-dir $R
 ├── tw_backtest.py           # 實盤推薦回測
 ├── tw_backtest_hist.py      # 2019–2026 歷史回測
 ├── requirements.txt
-└── .claude/skills/tw-budget-picks/scripts/
-    ├── common.py            # 共用設定：手續費、停損、ETF 名單、預算級距
+└── scripts/
+    ├── common.py            # 共用設定：手續費、停損、ETF 名單、預算級距、產業分類
     ├── run.sh               # 自動挑選 Python 環境
     ├── new_run.py           # 建立執行資料夾
     ├── data_check.py        # ① 資料
     ├── market_regime.py     # ② 市場環境
     ├── pick.py              # ③ 選股
     ├── allocate.py          # ④ 配置風控
+    ├── explain.py           # ⑤ 白話解說（規則版）
     └── report.py            # ⑤ 報告
 ```
 
@@ -193,7 +195,6 @@ $S/run.sh report.py --run-dir $R
 - [ ] **上櫃股票核對**：目前只核對上市股票。
 - [ ] **做空規則未回測**：「50% 股票在同一 Stage」的門檻、反向 ETF 規則都是暫定值。
 - [ ] **RS 基準偏差**：個股用還原權值價，加權指數不含息，高殖利率股的 RS 會偏高。可改用 0050 還原價當基準。
-- [ ] **產業分類不一致**：「金融」與「銀行」被當成不同產業，產業上限會漏掉。
 - [ ] **國定假日**：資料新鮮度只判斷週末，國定假日會被誤判成資料過期。
 - [ ] **選股範圍**：固定 95 檔大型股，回測有存活者偏差。
 - [ ] **大盤判斷落後**：急跌時 150 日均線仍上彎，可能被判成「打底」而不是「下跌」。可以加入近 20 日跌幅等條件。
