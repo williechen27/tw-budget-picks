@@ -1,0 +1,15 @@
+# 輸出與資料（體積大、每天變動）
+output/
+*.db
+*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# 個人設定
+.claude/settings.local.json
+MEMORY.md
