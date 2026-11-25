@@ -30,8 +30,11 @@ def reasons_for(r: dict) -> list[str]:
                    else f"剛站上 150 日均線第 {bd} 天")
     pct = r.get("pct_vs_ma150")
     if pct is not None:
-        tag = "位置合理" if 1 <= pct <= 15 else ("離均線偏遠，追高風險較大" if pct > 15 else "剛站上均線")
-        out.append(f"股價高於 150 日均線 {pct:.1f}%（{tag}）")
+        if pct < 0:
+            out.append(f"股價低於 150 日均線 {abs(pct):.1f}%（尚未站上均線）")
+        else:
+            tag = "位置合理" if 1 <= pct <= 15 else ("離均線偏遠，追高風險較大" if pct > 15 else "剛站上均線")
+            out.append(f"股價高於 150 日均線 {pct:.1f}%（{tag}）")
     rv = r.get("rs_vs_high")
     if rv is not None:
         out.append(f"相對強度距離一年高點 {rv:.1f}%"
