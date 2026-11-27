@@ -45,7 +45,9 @@ def _get_json(url: str, retries: int = 2) -> dict | None:
             r.raise_for_status()
             return r.json()
         except Exception as e:
+            err = e
             log.debug(f"官方資料請求失敗（第 {i + 1} 次）{url}: {e}")
+    log.warning(f"官方資料無法取得（已重試 {retries} 次）：{url.split('?')[0]}｜{type(err).__name__}: {err}")
     return None
 
 
@@ -74,6 +76,8 @@ def twse_quotes(d: date) -> tuple[pd.DataFrame, float | None]:
     j = _get_json("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
                   f"?date={_ymd(d)}&type=ALLBUT0999&response=json")
     if not j or j.get("stat") != "OK":
+        if j:
+            log.info(f"證交所 {d} 行情未提供：{j.get('stat')}")
         return pd.DataFrame(), None
     rows, twii = [], None
     for t in j.get("tables", []):

@@ -1377,6 +1377,9 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
                 log.warning(f"⚠️ Yahoo 缺今日加權指數，改用證交所官方收盤 {twii:,.2f}")
             elif twii:
                 log.warning("⚠️ Yahoo 缺今日加權指數，但本機價格庫歷史不足，無法用官方資料補上")
+            else:
+                log.warning("⚠️ Yahoo 缺今日加權指數，官方資料也沒有今日收盤"
+                            "（可能是休市、官方尚未公布，或網路中斷）")
 
         if bench.empty:
             log.error(
