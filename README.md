@@ -39,7 +39,6 @@
 ```powershell
 git clone https://github.com/williechen27/tw-budget-picks.git
 cd tw-budget-picks
-git switch feature/budget-skill
 
 py -3.12 -m venv .venv            # 建立虛擬環境（只需一次）
 .venv\Scripts\Activate.ps1        # 啟用虛擬環境（每次開新視窗都要）
@@ -57,7 +56,6 @@ python tw_stage2_v5.py --force
 ```bash
 git clone https://github.com/williechen27/tw-budget-picks.git
 cd tw-budget-picks
-git switch feature/budget-skill
 
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -273,10 +271,35 @@ python -m unittest discover tests -v
 
 ## 協作方式
 
-- `main`：穩定版本
-- `feature/budget-skill`：初版開發中
-- 迭代請從 `feature/budget-skill` 開自己的分支，例如 `feature/backtest-short`、`feature/etf-list`，完成後發 Pull Request。
-- 發 PR 前：測試全部通過，並用 `python scripts/run_all.py --budget 30000` 實際跑一次。
+- `main`：穩定版本，隨時都要能跑。**不要直接在 `main` 上改程式。**
+- 每個人從 `main` 開自己的分支，改完發 Pull Request（PR）回 `main`，審核通過、自動測試是綠勾勾才合併。
+
+### 開始一項新工作
+
+```bash
+git switch main
+git pull                              # 先拿到最新版本
+git switch -c feature/backtest-short  # 開自己的分支，名稱描述要做的事
+```
+
+### 改完之後
+
+```bash
+python -m unittest discover tests     # 測試全部通過
+python scripts/run_all.py --budget 30000   # 實際跑一次
+
+git add -A
+git commit -m "簡短說明改了什麼"
+git push -u origin feature/backtest-short
+```
+
+推上去後，到 GitHub repo 頁面按 **Compare & pull request**，確認是 `base: main` ← `compare: 你的分支`，寫下改了什麼、怎麼測試的，再按 **Create pull request**。
+
+### 合併前
+
+- PR 頁面下方的自動測試要是**綠勾勾**；紅叉叉就點進去看錯誤訊息，修好再推一次。
+- 至少請一位組員看過再按 **Merge pull request**。
+- 合併後，其他人開始新工作前記得 `git switch main` 再 `git pull`。
 
 ## 常見問題
 
