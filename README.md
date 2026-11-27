@@ -50,39 +50,53 @@ export TW_PYTHON=/path/to/your/python
 
 ## 使用方式
 
-依序執行 5 個步驟，每一步的結果存成 JSON，交給下一步使用：
+一行指令完成全部步驟：
+
+```bash
+python scripts/run_all.py --budget 30000
+```
+
+```
+大盤方向：觀望（大盤為Stage 1 打底，上升期股票占 33%、下跌期占 33%，方向不明確）
+預算 30,000 元｜投入 14,919 元｜保留現金 15,081 元
+
+角色      代號      名稱                股數      約需金額       停損價
+核心ETF   0050    元大台灣50           113    10,456      85.0
+衛星個股    2891    中信金               21     1,449      63.3
+...
+全部停損最多虧 1,259 元（預算的 4.2%）
+報告：output/budget_picks_2026-11-27.html
+```
+
+| 參數 | 說明 | 預設 |
+|---|---|---|
+| `--budget` | 預算（元），任何金額 | 必填 |
+| `--mode` | `mixed` 混合（核心 ETF＋衛星個股）、`etf`、`stock` | `mixed` |
+| `--risk` | 可承受虧損：`low` 5%、`mid` 10%、`high` 20%（全部停損時占預算）；也影響核心 ETF 比例 | `mid` |
+| `--max-loss-pct` | 自訂可承受虧損 %，超過會發出警告 | 依 `--risk` |
+| `--want-short` | 大盤偏空時用反向 ETF 做空；不加則偏空時空手 | 不做空 |
+| `--refresh` | 資料過期時先自動補抓（14:30 以後才會執行） | 不補抓 |
+| `--open` | 完成後用瀏覽器打開報告 | 不打開 |
+
+### 逐步執行（除錯或修改單一步驟時使用）
+
+每一步的結果存成 JSON，交給下一步使用：
 
 ```bash
 S=scripts
 R=$($S/run.sh new_run.py)            # 建立本次執行的資料夾
 
-# ① 資料檢查
-$S/run.sh data_check.py --refresh --out $R/data.json
-
-# ② 大盤方向（long 做多／neutral 觀望／short 偏空）
-$S/run.sh market_regime.py --out $R/market.json
+$S/run.sh data_check.py --refresh --out $R/data.json                 # ① 資料檢查
+$S/run.sh market_regime.py --out $R/market.json                      # ② 大盤方向
 DIR=$(python -c "import json;print(json.load(open('$R/market.json'))['direction'])")
-
-# ③ 選股（偏空時想用反向 ETF 做空，再加 --want-short）
-$S/run.sh pick.py --mode mixed --direction $DIR --out $R/picks.json
-
-# ④ 配置風控
+$S/run.sh pick.py --mode mixed --direction $DIR --out $R/picks.json  # ③ 選股
 $S/run.sh allocate.py --budget 30000 --risk mid --max-loss-pct 10 \
-  --market $R/market.json --picks $R/picks.json --out $R/alloc.json
-
-# ⑤ 審核解說並產生報告（輸出到 output/budget_picks_<日期>.html）
-$S/run.sh explain.py --run-dir $R --max-loss-pct 10
-$S/run.sh report.py --run-dir $R
+  --market $R/market.json --picks $R/picks.json --out $R/alloc.json  # ④ 配置風控
+$S/run.sh explain.py --run-dir $R --max-loss-pct 10                  # ⑤ 白話解說
+$S/run.sh report.py --run-dir $R                                     # ⑥ 報告
 ```
 
-| 參數 | 說明 | 選項 |
-|---|---|---|
-| `--budget` | 預算（元），任何金額 | 例如 `10000`、`30000`、`1000000` |
-| `--mode` | 要買什麼 | `mixed` 混合（預設）、`etf`、`stock` |
-| `--risk` | 風險等級，影響核心 ETF 比例 | `low`、`mid`（預設）、`high` |
-| `--max-loss-pct` | 全部停損時最多可虧預算的幾 %，超過會發出警告 | 建議 `low`=5、`mid`=10、`high`=20 |
-
-`explain.py` 會依規則自動寫出白話解說 `$R/review.md`，包含結論、選股理由、出場規則和風險提醒。也可以改用自己寫的解說覆蓋這個檔案，再執行 `report.py`。省略 `explain.py` 時，`report.py` 會自動產生。
+`explain.py` 依規則寫出白話解說 `$R/review.md`（結論、選股理由、出場規則、風險提醒）。也可以改用自己寫的解說覆蓋這個檔案，再執行 `report.py`。
 
 ---
 
@@ -146,7 +160,9 @@ $S/run.sh report.py --run-dir $R
 ├── tw_backtest.py           # 實盤推薦回測
 ├── tw_backtest_hist.py      # 2019–2026 歷史回測
 ├── requirements.txt
+├── tests/test_core.py       # 單元測試（手續費、停損、零股、配置、日期）
 └── scripts/
+    ├── run_all.py           # 一鍵執行全部步驟
     ├── common.py            # 共用設定：手續費、停損、ETF 名單、預算級距、產業分類
     ├── run.sh               # 自動挑選 Python 環境
     ├── new_run.py           # 建立執行資料夾
@@ -209,11 +225,22 @@ $S/run.sh report.py --run-dir $R
 - [ ] **大盤判斷落後**：急跌時 150 日均線仍上彎，可能被判成「打底」而不是「下跌」。可以加入近 20 日跌幅等條件。
 - [ ] **第二版加分項**：Stage 4 個股的偏空觀察名單（只列出、不給配置）。
 
+## 測試
+
+修改 `scripts/` 或 `tw_official.py` 後，先跑測試確認計算沒被改壞（不需要網路與資料庫，約 1 秒）：
+
+```bash
+python -m unittest discover tests -v
+```
+
+新增功能時，請一併在 `tests/` 加上對應的測試。
+
 ## 協作方式
 
 - `main`：穩定版本
 - `feature/budget-skill`：初版開發中
 - 迭代請從 `feature/budget-skill` 開自己的分支，例如 `feature/backtest-short`、`feature/etf-list`，完成後發 Pull Request。
+- 發 PR 前：測試全部通過，並用 `python scripts/run_all.py --budget 30000` 實際跑一次。
 
 ## 常見問題
 
