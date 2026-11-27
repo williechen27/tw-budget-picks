@@ -1,0 +1,61 @@
+name: 測試（Windows／macOS）
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝套件
+        run: pip install -r requirements.txt
+
+      - name: 單元測試
+        run: python -m unittest discover tests -v
+
+      - name: 建立資料庫（實際下載資料）
+        run: python tw_stage2_v5.py --force
+
+      - name: 一鍵執行
+        run: python scripts/run_all.py --budget 30000
+
+      - name: 逐步執行（PowerShell，照 README）
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $R = python scripts/new_run.py
+          python scripts/data_check.py --out $R/data.json
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/market_regime.py --out $R/market.json
+          if ($LASTEXITCODE) { exit 1 }
+          $DIR = (Get-Content $R/market.json -Encoding utf8 | ConvertFrom-Json).direction
+          python scripts/pick.py --mode mixed --direction $DIR --out $R/picks.json
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/allocate.py --budget 30000 --risk mid --max-loss-pct 10 `
+            --market $R/market.json --picks $R/picks.json --out $R/alloc.json
+          if ($LASTEXITCODE) { exit 1 }
+          python scripts/explain.py --run-dir $R --max-loss-pct 10
+          python scripts/report.py --run-dir $R
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content $R/review.md -Encoding utf8 | Select-Object -First 5
+
+      - name: 上傳報告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-${{ matrix.os }}
+          path: output/budget_picks_*.html
+          if-no-files-found: ignore
