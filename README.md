@@ -269,6 +269,8 @@ python -m unittest discover tests -v
 
 新增功能時，請一併在 `tests/` 加上對應的測試。
 
+**自動測試（GitHub Actions）**：每次推程式碼或發 Pull Request，GitHub 會自動在雲端的 **Windows 與 macOS** 上安裝套件、跑單元測試、下載真實資料並跑完整流程（含 README 的 PowerShell 逐步指令）。結果在 repo 的 **Actions** 分頁，紅色叉叉代表有東西壞了，請先修好再合併。
+
 ## 協作方式
 
 - `main`：穩定版本
@@ -283,6 +285,9 @@ python -m unittest discover tests -v
 
 **Q：Windows 畫面中文變亂碼？**
 請用 **PowerShell** 或 **Windows Terminal**，不要用舊版「命令提示字元」。程式本身已統一用 UTF-8 輸出，報告 HTML 不受影響。
+
+**Q：剛建好資料庫，`tw_stage2_v5.py` 顯示「本日推薦 = 0」？**
+正常。「最終推薦」需要過去 5 天中至少 3 天上榜，新資料庫只有 1 天紀錄，要每天執行累積幾天後才會出現。`run_all.py` 的配置不受影響。
 
 **Q：執行時說找不到資料庫？**
 先執行 `python tw_stage2_v5.py --force`。
