@@ -12,6 +12,18 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+# Windows 預設編碼是 cp950（Big5），印出 emoji 或部分中文會當掉；統一改用 UTF-8 輸出
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+# 子程式也用 UTF-8（給 subprocess.run(env=UTF8_ENV) 使用）
+import os as _os
+UTF8_ENV = {**_os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+
 # ── 路徑 ──────────────────────────────────────────────────────
 SCRIPTS_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPTS_DIR.parent              # scripts/ → 專案根目錄

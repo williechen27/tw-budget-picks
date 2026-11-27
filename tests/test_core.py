@@ -119,11 +119,12 @@ class TestAllocateCli(unittest.TestCase):
                  "inverse": [stock("00632R", 11.7, "ETF-inverse", type_="etf")]}
         with tempfile.TemporaryDirectory() as d:
             m, p = Path(d, "m.json"), Path(d, "p.json")
-            m.write_text(json.dumps({"exposure": exposure}))
-            p.write_text(json.dumps(picks))
+            m.write_text(json.dumps({"exposure": exposure}), encoding="utf-8")
+            p.write_text(json.dumps(picks), encoding="utf-8")
             out = subprocess.run([sys.executable, str(ROOT / "scripts/allocate.py"),
                                   "--budget", str(budget), "--market", str(m), "--picks", str(p)],
-                                 capture_output=True, text=True, check=True).stdout
+                                 capture_output=True, text=True, check=True,
+                                 encoding="utf-8", env=common.UTF8_ENV).stdout
         return json.loads(out)
 
     def test_neutral_invests_about_half(self):

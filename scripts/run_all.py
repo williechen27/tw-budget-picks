@@ -16,7 +16,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from common import OUTPUT_DIR, load, new_run_dir, today_str
+from common import OUTPUT_DIR, UTF8_ENV, load, new_run_dir, today_str
 
 SCRIPTS = Path(__file__).resolve().parent
 MAX_LOSS_BY_RISK = {"low": 5, "mid": 10, "high": 20}
@@ -26,7 +26,8 @@ ROLE = {"core": "核心ETF", "satellite": "衛星個股", "etf": "ETF", "inverse
 def step(name: str, script: str, *args: str) -> None:
     print(f"▶ {name}…", flush=True)
     proc = subprocess.run([sys.executable, str(SCRIPTS / script), *args],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=UTF8_ENV)
     if proc.returncode != 0:
         print(proc.stdout[-2000:], proc.stderr[-2000:], sep="\n", file=sys.stderr)
         sys.exit(f"✗ {name} 失敗（{script}），請看上方錯誤訊息。")

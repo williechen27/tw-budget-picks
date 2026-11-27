@@ -7,7 +7,7 @@
     偏空：使用者選做空時，只回傳反向 ETF。
 
 用法：
-    run.sh pick.py --mode mixed --direction long [--want-short] [--top 10] [--out 檔案]
+    python scripts/pick.py --mode mixed --direction long [--want-short] [--top 10] [--out 檔案]
 """
 from __future__ import annotations
 

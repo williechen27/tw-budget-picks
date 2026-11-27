@@ -2,7 +2,7 @@
 ⑤ 審核解說 Agent 使用：把各 Agent 的 JSON 與白話解說組成 HTML 報告。
 
 用法：
-    run.sh report.py --run-dir output/skill_runs/<時間>
+    python scripts/report.py --run-dir output/skill_runs/<時間>
 需要的檔案：data.json、market.json、picks.json、alloc.json；
 review.md（解說文字）若不存在，會用 explain.py 依規則自動產生
 輸出：<run-dir>/report.html，並複製一份到 output/budget_picks_<日期>.html

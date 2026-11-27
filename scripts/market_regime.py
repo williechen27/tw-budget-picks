@@ -7,7 +7,7 @@
     其他                                         → neutral（觀望）
 
 用法：
-    run.sh market_regime.py [--out 檔案]
+    python scripts/market_regime.py [--out 檔案]
 """
 from __future__ import annotations
 

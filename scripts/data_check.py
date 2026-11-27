@@ -2,7 +2,7 @@
 ① 資料 Agent 使用：檢查資料是否最新，並與證交所／櫃買中心官方收盤價交叉比對（同一天）。
 
 用法：
-    run.sh data_check.py [--refresh] [--out 檔案]
+    python scripts/data_check.py [--refresh] [--out 檔案]
 
 --refresh：資料過期且已過 14:30 時，自動執行 tw_stage2_v5.py --force 補資料。
 """
@@ -14,7 +14,7 @@ import sys
 from datetime import date, datetime, timedelta
 
 
-from common import DB_PATH, OUTPUT_DIR, PROJECT_DIR, connect_db, dump
+from common import DB_PATH, OUTPUT_DIR, PROJECT_DIR, UTF8_ENV, connect_db, dump
 
 DIFF_WARN = 0.01      # 收盤價差超過 1% 視為異常
 CLOSE_READY = (14, 30)
@@ -81,6 +81,7 @@ def main() -> None:
             proc = subprocess.run(
                 [sys.executable, str(PROJECT_DIR / "tw_stage2_v5.py"), "--force"],
                 cwd=PROJECT_DIR, capture_output=True, text=True, timeout=900,
+                encoding="utf-8", errors="replace", env=UTF8_ENV,
             )
             refreshed = proc.returncode == 0
             refresh_log = (proc.stdout + proc.stderr)[-1500:]
@@ -89,7 +90,7 @@ def main() -> None:
     last_success = None
     p = OUTPUT_DIR / "last_success.txt"
     if p.exists():
-        last_success = p.read_text().strip()
+        last_success = p.read_text(encoding="utf-8").strip()
 
     stale = latest is None or latest < expected
     cross = official_crosscheck(latest) if latest else {"ok": None, "error": "資料庫沒有資料"}

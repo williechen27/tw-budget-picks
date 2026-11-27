@@ -61,6 +61,13 @@ from typing import Optional
 import concurrent.futures
 from queue import Queue, Empty
 
+# Windows 預設編碼是 cp950（Big5），印出 emoji 或部分中文會當掉；統一改用 UTF-8 輸出
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 import requests
 import pandas as pd
 import numpy as np
@@ -1314,7 +1321,7 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
                 f"（{Config.CLOSE_BUFFER_HOUR:02d}:{Config.CLOSE_BUFFER_MIN:02d}），略過。"
             )
             return []
-        if success_marker.exists() and success_marker.read_text().strip() == today:
+        if success_marker.exists() and success_marker.read_text(encoding="utf-8").strip() == today:
             log.info(f"✅ 今天（{today}）已成功執行過一次，略過重複掃描（--force 可強制重跑）。")
             return []
 
@@ -1661,7 +1668,7 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         ).to_csv(out / f"tw_report_{today}.csv", index=False, encoding="utf-8-sig")
 
     if not demo:
-        success_marker.write_text(today)
+        success_marker.write_text(today, encoding="utf-8")
     cache.close()
     return recs
 

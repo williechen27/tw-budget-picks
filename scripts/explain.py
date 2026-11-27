@@ -5,7 +5,7 @@ report.py 找不到 review.md 時會自動呼叫這支程式；
 也可以手動執行，或改用自己寫的解說覆蓋 review.md。
 
 用法：
-    run.sh explain.py --run-dir output/skill_runs/<時間> [--max-loss-pct 10]
+    python scripts/explain.py --run-dir output/skill_runs/<時間> [--max-loss-pct 10]
 """
 from __future__ import annotations
 

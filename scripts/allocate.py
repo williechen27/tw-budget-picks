@@ -9,7 +9,7 @@
     - 同一產業不超過衛星部位的 INDUSTRY_CAP
 
 用法：
-    run.sh allocate.py --budget 30000 --risk mid --market market.json --picks picks.json [--max-loss-pct 10] [--out 檔案]
+    python scripts/allocate.py --budget 30000 --risk mid --market market.json --picks picks.json [--max-loss-pct 10] [--out 檔案]
 """
 from __future__ import annotations
 

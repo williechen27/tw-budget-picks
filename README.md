@@ -28,22 +28,41 @@
 
 ## 安裝
 
-需要 Python 3.12。
+需要 **Python 3.12** 與 **Git**。Windows 和 macOS 都可以使用。
 
-```bash
+### Windows（PowerShell）
+
+1. 安裝 [Python 3.12](https://www.python.org/downloads/)，安裝畫面記得勾選 **Add python.exe to PATH**。
+2. 安裝 [Git for Windows](https://git-scm.com/download/win)。
+3. 開啟 PowerShell，執行：
+
+```powershell
 git clone https://github.com/williechen27/tw-budget-picks.git
 cd tw-budget-picks
 git switch feature/budget-skill
+
+py -3.12 -m venv .venv            # 建立虛擬環境（只需一次）
+.venv\Scripts\Activate.ps1        # 啟用虛擬環境（每次開新視窗都要）
 pip install -r requirements.txt
 
 # 第一次要先建立資料庫：下載 95 檔股票的 2 年日K，約 10–30 秒
 python tw_stage2_v5.py --force
 ```
 
-如果 `python` 不是你安裝套件的那個環境，用環境變數指定：
+如果啟用虛擬環境時出現「已停用指令碼執行」，先執行一次：
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+
+### macOS
 
 ```bash
-export TW_PYTHON=/path/to/your/python
+git clone https://github.com/williechen27/tw-budget-picks.git
+cd tw-budget-picks
+git switch feature/budget-skill
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python tw_stage2_v5.py --force
 ```
 
 ---
@@ -52,9 +71,11 @@ export TW_PYTHON=/path/to/your/python
 
 一行指令完成全部步驟：
 
-```bash
+```
 python scripts/run_all.py --budget 30000
 ```
+
+（請先啟用虛擬環境。Windows 與 macOS 指令相同。）
 
 ```
 大盤方向：觀望（大盤為Stage 1 打底，上升期股票占 33%、下跌期占 33%，方向不明確）
@@ -80,20 +101,34 @@ python scripts/run_all.py --budget 30000
 
 ### 逐步執行（除錯或修改單一步驟時使用）
 
-每一步的結果存成 JSON，交給下一步使用：
+每一步的結果存成 JSON，交給下一步使用。
+
+**Windows（PowerShell）**
+
+```powershell
+$R = python scripts/new_run.py                                        # 建立本次執行的資料夾
+python scripts/data_check.py --refresh --out $R/data.json             # ① 資料檢查
+python scripts/market_regime.py --out $R/market.json                  # ② 大盤方向
+$DIR = (Get-Content $R/market.json -Encoding utf8 | ConvertFrom-Json).direction
+python scripts/pick.py --mode mixed --direction $DIR --out $R/picks.json   # ③ 選股
+python scripts/allocate.py --budget 30000 --risk mid --max-loss-pct 10 `
+  --market $R/market.json --picks $R/picks.json --out $R/alloc.json   # ④ 配置風控
+python scripts/explain.py --run-dir $R --max-loss-pct 10              # ⑤ 白話解說
+python scripts/report.py --run-dir $R                                 # ⑥ 報告
+```
+
+**macOS（bash／zsh）**
 
 ```bash
-S=scripts
-R=$($S/run.sh new_run.py)            # 建立本次執行的資料夾
-
-$S/run.sh data_check.py --refresh --out $R/data.json                 # ① 資料檢查
-$S/run.sh market_regime.py --out $R/market.json                      # ② 大盤方向
+R=$(python scripts/new_run.py)
+python scripts/data_check.py --refresh --out $R/data.json
+python scripts/market_regime.py --out $R/market.json
 DIR=$(python -c "import json;print(json.load(open('$R/market.json'))['direction'])")
-$S/run.sh pick.py --mode mixed --direction $DIR --out $R/picks.json  # ③ 選股
-$S/run.sh allocate.py --budget 30000 --risk mid --max-loss-pct 10 \
-  --market $R/market.json --picks $R/picks.json --out $R/alloc.json  # ④ 配置風控
-$S/run.sh explain.py --run-dir $R --max-loss-pct 10                  # ⑤ 白話解說
-$S/run.sh report.py --run-dir $R                                     # ⑥ 報告
+python scripts/pick.py --mode mixed --direction $DIR --out $R/picks.json
+python scripts/allocate.py --budget 30000 --risk mid --max-loss-pct 10 \
+  --market $R/market.json --picks $R/picks.json --out $R/alloc.json
+python scripts/explain.py --run-dir $R --max-loss-pct 10
+python scripts/report.py --run-dir $R
 ```
 
 `explain.py` 依規則寫出白話解說 `$R/review.md`（結論、選股理由、出場規則、風險提醒）。也可以改用自己寫的解說覆蓋這個檔案，再執行 `report.py`。
@@ -164,7 +199,6 @@ $S/run.sh report.py --run-dir $R                                     # ⑥ 報�
 └── scripts/
     ├── run_all.py           # 一鍵執行全部步驟
     ├── common.py            # 共用設定：手續費、停損、ETF 名單、預算級距、產業分類
-    ├── run.sh               # 自動挑選 Python 環境
     ├── new_run.py           # 建立執行資料夾
     ├── data_check.py        # ① 資料
     ├── market_regime.py     # ② 市場環境
@@ -243,6 +277,12 @@ python -m unittest discover tests -v
 - 發 PR 前：測試全部通過，並用 `python scripts/run_all.py --budget 30000` 實際跑一次。
 
 ## 常見問題
+
+**Q：Windows 上出現 `python` 不是內部或外部命令？**
+重新安裝 Python 並勾選 **Add python.exe to PATH**，或改用 `py -3.12` 代替 `python`。記得先啟用虛擬環境（`.venv\Scripts\Activate.ps1`）。
+
+**Q：Windows 畫面中文變亂碼？**
+請用 **PowerShell** 或 **Windows Terminal**，不要用舊版「命令提示字元」。程式本身已統一用 UTF-8 輸出，報告 HTML 不受影響。
 
 **Q：執行時說找不到資料庫？**
 先執行 `python tw_stage2_v5.py --force`。
