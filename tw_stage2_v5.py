@@ -1406,7 +1406,13 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         # 今天確實開盤但 Yahoo 資料還沒更新。跳過本次執行，
         # 不寫入任何資料表，避免污染持續性篩選的計數。
         bench_latest = bench.index[-1].date()
-        if bench_latest != today_date:
+        if bench_latest < today_date and force:
+            # --force：今天沒開盤（週末、假日）時，改用最近一個交易日分析，
+            # 讓第一次安裝的人隨時都能建立資料庫
+            log.info(f"📅 今天（{today}）沒有開盤資料，--force 改用最近交易日 {bench_latest} 分析。")
+            today_date = bench_latest
+            today = bench_latest.isoformat()
+        elif bench_latest != today_date:
             if today_date.weekday() >= 5:  # 週六=5, 週日=6
                 log.info(
                     f"📅 今日休市，正常跳過（今天 {today} 是週末）。"
