@@ -73,6 +73,22 @@ python tw_stage2_v5.py --force
 python scripts/run_all.py --budget 30000
 ```
 
+### 指定股票／ETF 個別分析
+
+如果想單獨查看某一檔標的，可以輸入代號與模擬預算。股票會讀取本機 Stage 2 指標資料；ETF 會即時計算同一套趨勢指標，並沿用相同的手續費、停損價與最大虧損算法。
+
+```powershell
+python scripts/analyze_symbol.py --symbol 2330 --budget 30000 --out output/2330.json --html output/2330.html
+```
+
+也可以分析 ETF：
+
+```powershell
+python scripts/analyze_symbol.py --symbol 0050 --budget 30000 --html output/0050.html
+```
+
+輸入不存在的代號、資料庫沒有該檔資料，或預算不足以買進 1 股時，程式會輸出清楚的警告。結果僅供投資教育與模擬使用，不構成投資建議。
+
 （請先啟用虛擬環境。Windows 與 macOS 指令相同。）
 
 ```
@@ -320,6 +336,17 @@ python scripts/report.py --run-dir $R
 - [ ] Windows 與 macOS 都能執行，單元測試與自動測試仍全部通過
 - [ ] 部署成網址，手機也能開
 - [ ] README 補上網頁版的使用說明與網址
+
+## 網頁版快速啟動
+
+專案根目錄的 `app.py` 提供 Streamlit 網頁，包含預算配置與指定標的分析：
+
+```powershell
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+瀏覽器開啟終端機顯示的本機網址即可使用；網頁和終端機共用同一套計算腳本。
 
 ## 測試
 
