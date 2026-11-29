@@ -6,7 +6,7 @@
     2. 每次成功下載的 Yahoo 資料都存進本機 `prices` 表。
     3. Yahoo 缺當日資料（整個掛掉，或某檔沒更新）時：
        用「本機價格庫的歷史 + 官方當日收盤」補成完整日K。
-    4. 另外抓官方的三大法人買賣超、融資融券餘額，存進 `chips` 表（目前只做上市股票）。
+    4. 另外抓官方的三大法人買賣超、融資融券餘額，存進 `chips` 表（上市＋上櫃）。
 
 注意：Yahoo 歷史是還原權值價，官方是實際成交價。只補「最新一天」時兩者相同；
 若 Yahoo 連續多天失敗且期間有除權息，補上的價格會有落差，等 Yahoo 恢復後會被覆蓋。
@@ -48,6 +48,25 @@ def _get_json(url: str, retries: int = 2) -> dict | None:
             err = e
             log.debug(f"官方資料請求失敗（第 {i + 1} 次）{url}: {e}")
     log.warning(f"官方資料無法取得（已重試 {retries} 次）：{url.split('?')[0]}｜{type(err).__name__}: {err}")
+    return None
+
+
+def _post_json(url: str, data: dict, retries: int = 2) -> dict | None:
+    """呼叫 TPEx 官方表格 API；官方頁面使用 POST + response=json。"""
+    global _last_call
+    for i in range(retries + 1):
+        wait = TWSE_INTERVAL - (time.time() - _last_call)
+        if wait > 0:
+            time.sleep(wait)
+        _last_call = time.time()
+        try:
+            r = requests.post(url, data=data, headers=HEADERS, timeout=20)
+            r.raise_for_status()
+            return r.json()
+        except Exception as e:
+            err = e
+            log.debug(f"官方資料 POST 失敗（第 {i + 1} 次）{url}: {e}")
+    log.warning(f"官方資料 POST 無法取得（已重試 {retries} 次）：{url}｜{type(err).__name__}: {err}")
     return None
 
 
@@ -163,6 +182,136 @@ def twse_margin(d: date) -> pd.DataFrame:
                 "short_change": None if s_now is None or s_prev is None else s_now - s_prev,
             })
     return pd.DataFrame(rows)
+
+
+def _openapi_rows(j) -> list[dict]:
+    """把 TPEx OpenAPI 常見的 list 或 fields/data 格式統一成 dict。"""
+    if isinstance(j, list):
+        return [x for x in j if isinstance(x, dict)]
+    if not isinstance(j, dict):
+        return []
+    if isinstance(j.get("data"), list) and j["data"] and isinstance(j["data"][0], dict):
+        return j["data"]
+    fields = j.get("fields") or []
+    return [dict(zip(fields, x)) for x in j.get("data", []) if isinstance(x, (list, tuple))]
+
+
+def _pick(row: dict, *names):
+    for name in names:
+        if name in row:
+            return row[name]
+    return None
+
+
+def _legacy_table_rows(j) -> list[dict]:
+    """解析 TPEx 舊版 JSON（tables/fields/data）格式。"""
+    if not isinstance(j, dict):
+        return []
+    rows = []
+    for table in j.get("tables", []):
+        fields = table.get("fields") or []
+        for values in table.get("data", []):
+            if isinstance(values, (list, tuple)):
+                rows.append(dict(zip(fields, values)))
+    return rows
+
+
+def _legacy_table_data(j) -> list[tuple[list, list]]:
+    """保留重複欄位的 TPEx tables/fields/data 原始列。"""
+    if not isinstance(j, dict):
+        return []
+    out = []
+    for table in j.get("tables", []):
+        fields = table.get("fields") or []
+        out.extend((fields, values) for values in table.get("data", [])
+                   if isinstance(values, (list, tuple)))
+    return out
+
+
+def tpex_institutional(d: date) -> pd.DataFrame:
+    """上櫃法人買賣超（單位：股）。
+
+    TPEx 的逐檔頁面分成外資與投信，資料欄位單位是張；
+    將買超與賣超兩頁合併，避免只留下買超股票。
+    """
+    base = "https://www.tpex.org.tw/www/zh-tw/"
+    foreign: dict[str, dict[str, float | None]] = {}
+    for search_type in ("buy", "sell"):
+        j = _post_json(base + "insti/qfiiStat", {
+            "type": "Daily", "searchType": search_type,
+            "date": d.strftime("%Y%m%d"), "response": "json",
+        })
+        for fields, values in _legacy_table_data(j):
+            try:
+                code = str(values[fields.index("代號")]).strip()
+            except (ValueError, IndexError):
+                code = ""
+            if not code or len(values) < 12:
+                continue
+            # fields: 排行、代號、名稱，外資非自營買賣超、外資自營買賣超、外資合計買賣超
+            foreign[code] = {
+                # values[11] 是外資及陸資合計買賣超（張）；TPEx 頁面沒有
+                # 全部自營商逐檔明細，因此不把外資自營商欄位誤標成自營商合計。
+                "foreign_net": (_num(values[11]) or 0) * 1000,
+            }
+
+    trust: dict[str, float] = {}
+    for search_type in ("buy", "sell"):
+        j = _post_json(base + "insti/sitcStat", {
+            "type": "Daily", "searchType": search_type,
+            "date": d.strftime("%Y%m%d"), "response": "json",
+        })
+        for fields, values in _legacy_table_data(j):
+            try:
+                code = str(values[fields.index("代號")]).strip()
+            except (ValueError, IndexError):
+                code = ""
+            if code and len(values) >= 6:
+                trust[code] = (_num(values[5]) or 0) * 1000
+
+    out = []
+    for code in sorted(set(foreign) | set(trust)):
+        f = foreign.get(code, {})
+        t = trust.get(code, 0)
+        foreign_net = f.get("foreign_net")
+        dealer_net = None
+        out.append({
+            "code": code,
+            "foreign_net": foreign_net,
+            "trust_net": t,
+            "dealer_net": dealer_net,
+            "inst_net": (foreign_net or 0) + t + (dealer_net or 0),
+        })
+    return pd.DataFrame(out)
+
+
+def tpex_margin(d: date) -> pd.DataFrame:
+    """上櫃融資融券餘額（單位：張）。"""
+    j = _post_json("https://www.tpex.org.tw/www/zh-tw/margin/balance", {
+        "date": d.strftime("%Y%m%d"), "response": "json",
+    })
+    rows = _legacy_table_rows(j)
+    out = []
+    for x in rows:
+        code = str(x.get("代號", "")).strip()
+        if not code:
+            continue
+        values = list(x.values())
+        if len(values) < 15:
+            continue
+        m_prev, m_now = _num(values[2]), _num(values[6])
+        s_prev, s_now = _num(values[10]), _num(values[14])
+        m_change = None if m_now is None or m_prev is None else m_now - m_prev
+        s_change = None if s_now is None or s_prev is None else s_now - s_prev
+        out.append({
+            "code": code, "margin_balance": m_now,
+            "margin_change": m_change if m_change is not None else (
+                None if m_now is None or m_prev is None else m_now - m_prev),
+            "short_balance": s_now,
+            "short_change": s_change if s_change is not None else (
+                None if s_now is None or s_prev is None else s_now - s_prev),
+        })
+    return pd.DataFrame(out)
 
 
 class OfficialDay:
