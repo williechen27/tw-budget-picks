@@ -1,4 +1,6 @@
 yfinance==1.3.0
-pandas==3.0.2
-numpy==2.4.4
-requests==2.33.1
+# Streamlit 1.x 尚未支援 pandas 3，使用 pandas 2.x 才能一起安裝。
+pandas>=2.2,<3
+numpy>=1.26,<3
+requests>=2.31,<3
+streamlit==1.45.1
