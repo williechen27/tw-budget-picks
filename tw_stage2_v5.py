@@ -1464,13 +1464,15 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         log.info(f"資料來源：Yahoo {src_stats['yahoo']} 檔、官方補當日 {src_stats['official']} 檔、"
                  f"缺資料 {src_stats['missing']} 檔")
 
-        # 官方籌碼資料：三大法人買賣超、融資融券（上市）
+        # 官方籌碼資料：三大法人買賣超、融資融券（上市＋上櫃）
         # 融資融券約晚上 9 點才公布，所以同時補抓前一個交易日的完整資料
         try:
             prev_date = bench.index[-2].date() if len(bench) > 1 else None
             for d in [x for x in (prev_date, today_date) if x]:
-                n = store.save_chips(d, off.twse_institutional(d), off.twse_margin(d))
-                log.info(f"籌碼資料 {d}：{n} 檔（三大法人、融資融券）")
+                inst = pd.concat([off.twse_institutional(d), off.tpex_institutional(d)], ignore_index=True)
+                margin = pd.concat([off.twse_margin(d), off.tpex_margin(d)], ignore_index=True)
+                n = store.save_chips(d, inst, margin)
+                log.info(f"籌碼資料 {d}：{n} 檔（三大法人、融資融券；上市＋上櫃）")
         except Exception as e:
             log.warning(f"籌碼資料下載失敗（不影響選股）：{e}")
 
