@@ -174,7 +174,8 @@ def classify_direction(index: dict, br: dict) -> tuple[str, float, str, bool, li
     alert, alert_reasons = risk_alert(index, br)
     if not index.get("ok"):
         return "neutral", EXPOSURE["neutral"], "加權指數下載失敗，保守視為觀望", False, []
-    src_note = f"（{index['source']}）" if index.get("source") != "^TWII" else ""
+    source = index.get("source")
+    src_note = f"（{source}）" if source and source != "^TWII" else ""
     if index["stage"] == 2 and br["pct_stage2"] >= BREADTH:
         exposure = ALERT_EXPOSURE if alert else EXPOSURE["long"]
         reason = f"大盤{src_note}在上升期，且 {br['pct_stage2']:.0%} 的股票在上升期"
@@ -184,4 +185,55 @@ def classify_direction(index: dict, br: dict) -> tuple[str, float, str, bool, li
     if index["stage"] == 4 and br["pct_stage4"] >= BREADTH:
         reason = f"大盤{src_note}在下跌期，且 {br['pct_stage4']:.0%} 的股票在下跌期"
         return "short", EXPOSURE["short"], reason, alert, alert_reasons
-    reason = (f"大盤{src_note}為{index['stage_name']}，上升期股票占
+    reason = (f"大盤{src_note}為{index['stage_name']}，上升期股票占 {br['pct_stage2']:.0%}、"
+              f"下跌期占 {br['pct_stage4']:.0%}，方向不明確")
+    return "neutral", EXPOSURE["neutral"], reason, alert, alert_reasons
+
+
+def breadth() -> dict:
+    with connect_db() as conn:
+        d = conn.execute("SELECT MAX(date) FROM indicators").fetchone()[0]
+        rows = conn.execute(
+            "SELECT stage, COUNT(*) FROM indicators WHERE date=? GROUP BY stage", (d,)
+        ).fetchall()
+    total = sum(n for _, n in rows) or 1
+    counts = {int(s): n for s, n in rows}
+    return {
+        "date": d,
+        "total": total,
+        "counts": {STAGE_NAMES.get(s, str(s)): counts.get(s, 0) for s in (1, 2, 3, 4)},
+        "pct_stage2": round(counts.get(2, 0) / total, 3),
+        "pct_stage4": round(counts.get(4, 0) / total, 3),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out")
+    args = ap.parse_args()
+
+    idx = index_stage()
+    br = breadth()
+
+    direction, exposure, reason, alert, alert_reasons = classify_direction(idx, br)
+
+    dump({
+        "agent": "market",
+        "index": idx,
+        "breadth": br,
+        "breadth_threshold": BREADTH,
+        "risk_alert": alert,
+        "risk_alert_reasons": alert_reasons,
+        "risk_alert_thresholds": {
+            "change_20d_pct": ACUTE_DROP_20D,
+            "change_5d_pct": ACUTE_DROP_5D,
+        },
+        "direction": direction,
+        "direction_label": {"long": "做多", "neutral": "觀望", "short": "偏空"}[direction],
+        "exposure": exposure,
+        "reason": reason,
+    }, args.out)
+
+
+if __name__ == "__main__":
+    main()
