@@ -13,6 +13,9 @@
 from __future__ import annotations
 
 import argparse
+import json
+import urllib.request
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -26,8 +29,36 @@ ALERT_EXPOSURE = 0.5        # 長期做多但短期急跌時，先降至半倉
 STAGE_NAMES = {1: "Stage 1 打底", 2: "Stage 2 上升", 3: "Stage 3 做頭", 4: "Stage 4 下跌"}
 
 
+def _fetch_twse_taiex_fallback() -> pd.DataFrame:
+    """當 Yahoo ^TWII 無法下載時，向台灣證交所（TWSE）公開 API 抓取近 10 個月加權指數收盤價。"""
+    rows = []
+    now = datetime.now()
+    for i in range(10, -1, -1):
+        target = now.replace(day=1) - timedelta(days=28 * i)
+        ym = target.strftime("%Y%m01")
+        url = f"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date={ym}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            for item in payload.get("data", []):
+                parts = item[0].strip().split("/")
+                if len(parts) == 3:
+                    dt_str = f"{int(parts[0]) + 1911}-{parts[1]}-{parts[2]}"
+                    close_val = float(item[4].replace(",", ""))
+                    rows.append((dt_str, close_val))
+        except Exception:
+            continue
+
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows, columns=["date", "close"]).drop_duplicates(subset=["date"])
+    df["date"] = pd.to_datetime(df["date"])
+    return df.sort_values("date").set_index("date")
+
+
 def _load_0050_fallback() -> pd.DataFrame:
-    """當 ^TWII 無法下載時，改從本機 SQLite 資料庫讀取 0050 收盤價作為大盤備援。"""
+    """若證交所也無法連線，再嘗試從本機資料庫讀取 0050 收盤價作為最後備援。"""
     try:
         with connect_db() as conn:
             tables = [
@@ -49,8 +80,7 @@ def _load_0050_fallback() -> pd.DataFrame:
                     if len(df) >= 150:
                         df["date"] = pd.to_datetime(df["date"])
                         df["close"] = pd.to_numeric(df["close"], errors="coerce")
-                        df = df.dropna(subset=["close"]).set_index("date")
-                        return df
+                        return df.dropna(subset=["close"]).set_index("date")
     except Exception:
         pass
     return pd.DataFrame()
@@ -60,11 +90,15 @@ def index_stage() -> dict:
     import tw_stage2_v5 as tw
     bench = tw.ParallelDownloader().download_index("^TWII")
     source = "^TWII"
-    if bench.empty:
+    if bench.empty or len(bench) < 150:
+        bench = _fetch_twse_taiex_fallback()
+        source = "TWSE（證交所備援）"
+    if bench.empty or len(bench) < 150:
         bench = _load_0050_fallback()
         source = "0050（本機備援）"
-    if bench.empty:
-        return {"ok": False, "error": "無法下載加權指數，且本機無 0050 備援資料"}
+    if bench.empty or len(bench) < 150:
+        return {"ok": False, "error": "無法下載加權指數"}
+
     c = bench["close"]
     ma150 = c.rolling(150).mean()
     ma20 = c.rolling(20).mean()
@@ -140,7 +174,7 @@ def classify_direction(index: dict, br: dict) -> tuple[str, float, str, bool, li
     alert, alert_reasons = risk_alert(index, br)
     if not index.get("ok"):
         return "neutral", EXPOSURE["neutral"], "加權指數下載失敗，保守視為觀望", False, []
-    src_note = "（以 0050 替代）" if index.get("source") != "^TWII" else ""
+    src_note = f"（{index['source']}）" if index.get("source") != "^TWII" else ""
     if index["stage"] == 2 and br["pct_stage2"] >= BREADTH:
         exposure = ALERT_EXPOSURE if alert else EXPOSURE["long"]
         reason = f"大盤{src_note}在上升期，且 {br['pct_stage2']:.0%} 的股票在上升期"
@@ -150,55 +184,4 @@ def classify_direction(index: dict, br: dict) -> tuple[str, float, str, bool, li
     if index["stage"] == 4 and br["pct_stage4"] >= BREADTH:
         reason = f"大盤{src_note}在下跌期，且 {br['pct_stage4']:.0%} 的股票在下跌期"
         return "short", EXPOSURE["short"], reason, alert, alert_reasons
-    reason = (f"大盤{src_note}為{index['stage_name']}，上升期股票占 {br['pct_stage2']:.0%}、"
-              f"下跌期占 {br['pct_stage4']:.0%}，方向不明確")
-    return "neutral", EXPOSURE["neutral"], reason, alert, alert_reasons
-
-
-def breadth() -> dict:
-    with connect_db() as conn:
-        d = conn.execute("SELECT MAX(date) FROM indicators").fetchone()[0]
-        rows = conn.execute(
-            "SELECT stage, COUNT(*) FROM indicators WHERE date=? GROUP BY stage", (d,)
-        ).fetchall()
-    total = sum(n for _, n in rows) or 1
-    counts = {int(s): n for s, n in rows}
-    return {
-        "date": d,
-        "total": total,
-        "counts": {STAGE_NAMES.get(s, str(s)): counts.get(s, 0) for s in (1, 2, 3, 4)},
-        "pct_stage2": round(counts.get(2, 0) / total, 3),
-        "pct_stage4": round(counts.get(4, 0) / total, 3),
-    }
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out")
-    args = ap.parse_args()
-
-    idx = index_stage()
-    br = breadth()
-
-    direction, exposure, reason, alert, alert_reasons = classify_direction(idx, br)
-
-    dump({
-        "agent": "market",
-        "index": idx,
-        "breadth": br,
-        "breadth_threshold": BREADTH,
-        "risk_alert": alert,
-        "risk_alert_reasons": alert_reasons,
-        "risk_alert_thresholds": {
-            "change_20d_pct": ACUTE_DROP_20D,
-            "change_5d_pct": ACUTE_DROP_5D,
-        },
-        "direction": direction,
-        "direction_label": {"long": "做多", "neutral": "觀望", "short": "偏空"}[direction],
-        "exposure": exposure,
-        "reason": reason,
-    }, args.out)
-
-
-if __name__ == "__main__":
-    main()
+    reason = (f"大盤{src_note}為{index['stage_name']}，上升期股票占
