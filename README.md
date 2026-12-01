@@ -81,7 +81,7 @@ python tw_stage2_v5.py --force --rs-benchmark 0050
 python scripts/run_all.py --budget 30000 --rs-benchmark 0050
 ```
 
-### 分析標準
+### Stage
 
 | Stage | 意義 | 判斷方式 | 系統處理 |
 |---|---|---|---|
