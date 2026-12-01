@@ -25,6 +25,7 @@ import pandas as pd  # noqa: E402
 import allocate  # noqa: E402
 import common  # noqa: E402
 import data_check  # noqa: E402
+import market_regime  # noqa: E402
 import pick  # noqa: E402
 import tw_official  # noqa: E402
 
@@ -148,6 +149,34 @@ class TestAllocateCli(unittest.TestCase):
         self.assertEqual([o["code"] for o in a["orders"]], ["00632R"])
         self.assertLessEqual(a["totals"]["invested"], 30_000 * common.SHORT_MAX_RATIO)
         self.assertEqual(a["orders"][0]["max_hold_days"], common.SHORT_MAX_HOLD_DAYS)
+        self.assertEqual(len(a["orders"][0]["exit_conditions"]), 2)
+
+
+class TestMarketRiskAlert(unittest.TestCase):
+    def test_long_direction_reduces_exposure_during_acute_drop(self):
+        index = {
+            "ok": True, "stage": 2, "stage_name": "Stage 2 上升",
+            "change_20d_pct": -10.0, "change_5d_pct": -6.0,
+            "pct_vs_ma20": -2.0, "pct_vs_ma60": -3.0, "ma20_slope": -0.5,
+        }
+        breadth = {"pct_stage2": 0.6, "pct_stage4": 0.4}
+        direction, exposure, reason, alert, reasons = market_regime.classify_direction(index, breadth)
+        self.assertEqual(direction, "long")
+        self.assertEqual(exposure, market_regime.ALERT_EXPOSURE)
+        self.assertTrue(alert)
+        self.assertTrue(reasons)
+        self.assertIn("急跌", reason)
+
+    def test_single_decline_does_not_trigger_alert(self):
+        index = {
+            "ok": True, "stage": 2, "stage_name": "Stage 2 上升",
+            "change_20d_pct": -8.5, "change_5d_pct": 1.0,
+            "pct_vs_ma20": 1.0, "pct_vs_ma60": 2.0, "ma20_slope": 0.2,
+        }
+        breadth = {"pct_stage2": 0.6, "pct_stage4": 0.1}
+        _, exposure, _, alert, _ = market_regime.classify_direction(index, breadth)
+        self.assertFalse(alert)
+        self.assertEqual(exposure, common.EXPOSURE["long"])
 
 
 class TestReasons(unittest.TestCase):
@@ -167,6 +196,12 @@ class TestReasons(unittest.TestCase):
         self.assertIn("賣超 1,494 張", text)
         self.assertIn("增加 579 張", text)
         self.assertIsNone(pick.chip_reason({}))
+
+    def test_tpex_chip_reason_is_explicit_about_available_data(self):
+        text = pick.chip_reason({"market": "上櫃", "inst_date": "2026-11-25",
+                                 "inst_net_lots": 12})
+        self.assertIn("外資及陸資＋投信", text)
+        self.assertNotIn("三大法人", text)
 
 
 class TestDates(unittest.TestCase):

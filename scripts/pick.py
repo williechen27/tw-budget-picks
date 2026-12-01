@@ -54,8 +54,13 @@ def reasons_for(r: dict, show_rs: bool = True) -> list[str]:
     return out
 
 
-def chip_info(conn, codes: list[str]) -> dict[str, dict]:
-    """官方籌碼資料：最新一天的三大法人買賣超，以及最新一天有公布的融資增減（上市股票）。"""
+def chip_info(conn, codes: list[str], meta: dict | None = None) -> dict[str, dict]:
+    """官方籌碼資料：法人買賣超，以及最新一天有公布的融資增減。
+
+    上櫃官方逐檔資料目前只有外資及陸資、投信，沒有完整自營商逐檔資料，
+    因此由 market 欄位讓解說正確標示資料範圍。
+    """
+    meta = meta or {}
     if not conn.execute("SELECT name FROM sqlite_master WHERE name='chips'").fetchone():
         return {}
     out = {}
@@ -70,6 +75,8 @@ def chip_info(conn, codes: list[str]) -> dict[str, dict]:
         if marg:
             info["margin_date"], info["margin_change_lots"] = marg[0], round(marg[1])
         if info:
+            info["market"] = meta.get(code, {}).get("market", "上市")
+        if info:
             out[code] = info
     return out
 
@@ -78,7 +85,8 @@ def chip_reason(info: dict) -> str | None:
     parts = []
     if "inst_net_lots" in info:
         n = info["inst_net_lots"]
-        parts.append(f"三大法人{info['inst_date'][5:]}{'買超' if n >= 0 else '賣超'} {abs(n):,} 張")
+        label = "外資及陸資＋投信" if info.get("market") == "上櫃" else "三大法人"
+        parts.append(f"{label}{info['inst_date'][5:]}{'買超' if n >= 0 else '賣超'} {abs(n):,} 張")
     if "margin_change_lots" in info:
         n = info["margin_change_lots"]
         parts.append(f"融資{info['margin_date'][5:]}{'增加' if n >= 0 else '減少'} {abs(n):,} 張")
@@ -115,7 +123,7 @@ def pick_stocks(top: int) -> tuple[list[dict], str]:
     df = df.sort_values(["appear", "dist"], ascending=[False, True]).head(top)
 
     with connect_db() as conn:
-        chips = chip_info(conn, list(df["code"]))
+        chips = chip_info(conn, list(df["code"]), meta)
 
     out = []
     for r in df.to_dict("records"):
@@ -149,7 +157,7 @@ def etf_indicators(codes: list[str]) -> dict[str, dict]:
     import tw_stage2_v5 as tw
     logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
-    bench = tw.ParallelDownloader().download_index("^TWII")
+    bench = tw.ParallelDownloader().download_index(tw.Config.RS_BENCHMARK)
     tickers = [f"{c}.TW" for c in codes]
     raw = yf.download(tickers, period="2y", progress=False, auto_adjust=True,
                       group_by="ticker", threads=True)
@@ -204,8 +212,13 @@ def main() -> None:
     ap.add_argument("--want-short", action="store_true",
                     help="偏空時使用者選擇做空（配置反向 ETF）")
     ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--rs-benchmark", choices=["twii", "0050"], default="twii",
+                    help="ETF RS 基準：twii=加權指數（預設）、0050=0050 還原價")
     ap.add_argument("--out")
     args = ap.parse_args()
+
+    import tw_stage2_v5 as tw
+    tw.Config.RS_BENCHMARK = {"twii": "^TWII", "0050": "0050.TW"}[args.rs_benchmark]
 
     result = {"agent": "picker", "mode": args.mode, "direction": args.direction,
               "want_short": args.want_short, "stocks": [], "etfs": [], "inverse": [],

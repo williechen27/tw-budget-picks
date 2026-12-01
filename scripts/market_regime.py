@@ -4,6 +4,7 @@
 規則（門檻 BREADTH 待回測後調整）：
     大盤 Stage 2 且 ≥ BREADTH 的股票在 Stage 2 → long（做多）
     大盤 Stage 4 且 ≥ BREADTH 的股票在 Stage 4 → short（偏空）
+    若長期仍為 Stage 2 但出現急跌警示，方向仍為 long，投入比例降為 50%。
     其他                                         → neutral（觀望）
 
 用法：
@@ -18,6 +19,9 @@ import numpy as np
 from common import EXPOSURE, connect_db, dump
 
 BREADTH = 0.5
+ACUTE_DROP_20D = -8.0       # 20 個交易日跌幅達 8% 以上
+ACUTE_DROP_5D = -5.0        # 5 個交易日跌幅達 5% 以上
+ALERT_EXPOSURE = 0.5        # 長期做多但短期急跌時，先降至半倉
 STAGE_NAMES = {1: "Stage 1 打底", 2: "Stage 2 上升", 3: "Stage 3 做頭", 4: "Stage 4 下跌"}
 
 
@@ -28,7 +32,10 @@ def index_stage() -> dict:
         return {"ok": False, "error": "無法下載加權指數"}
     c = bench["close"]
     ma150 = c.rolling(150).mean()
+    ma20 = c.rolling(20).mean()
+    ma60 = c.rolling(60).mean()
     slope = tw._calc_slope_series(ma150, 10)
+    ma20_slope = tw._calc_slope_series(ma20, 5)
     last_c, last_m, last_s = float(c.iloc[-1]), float(ma150.iloc[-1]), float(slope.iloc[-1])
     if np.isnan(last_m):
         stage = 0
@@ -41,6 +48,11 @@ def index_stage() -> dict:
     else:
         stage = 1
     chg20 = float(c.iloc[-1] / c.iloc[-21] - 1) if len(c) > 21 else None
+    chg5 = float(c.iloc[-1] / c.iloc[-6] - 1) if len(c) > 6 else None
+    last_ma20 = float(ma20.iloc[-1]) if not np.isnan(ma20.iloc[-1]) else None
+    last_ma60 = float(ma60.iloc[-1]) if not np.isnan(ma60.iloc[-1]) else None
+    last_ma20_slope = (float(ma20_slope.iloc[-1])
+                       if not np.isnan(ma20_slope.iloc[-1]) else None)
     return {
         "ok": True,
         "date": c.index[-1].date().isoformat(),
@@ -49,9 +61,61 @@ def index_stage() -> dict:
         "ma150_slope": round(last_s, 4),
         "pct_vs_ma150": round((last_c / last_m - 1) * 100, 2),
         "change_20d_pct": None if chg20 is None else round(chg20 * 100, 2),
+        "change_5d_pct": None if chg5 is None else round(chg5 * 100, 2),
+        "ma20": None if last_ma20 is None else round(last_ma20, 2),
+        "ma60": None if last_ma60 is None else round(last_ma60, 2),
+        "pct_vs_ma20": (None if last_ma20 in (None, 0)
+                        else round((last_c / last_ma20 - 1) * 100, 2)),
+        "pct_vs_ma60": (None if last_ma60 in (None, 0)
+                        else round((last_c / last_ma60 - 1) * 100, 2)),
+        "ma20_slope": None if last_ma20_slope is None else round(last_ma20_slope, 4),
         "stage": stage,
         "stage_name": STAGE_NAMES.get(stage, "資料不足"),
     }
+
+
+def risk_alert(index: dict, breadth: dict | None = None) -> tuple[bool, list[str]]:
+    """判斷短期急跌，與長期 Stage 分開，避免把兩種訊號混為一談。"""
+    if not index.get("ok"):
+        return False, []
+    change_20d = index.get("change_20d_pct")
+    change_5d = index.get("change_5d_pct")
+    pct_vs_ma20 = index.get("pct_vs_ma20")
+    pct_vs_ma60 = index.get("pct_vs_ma60")
+    ma20_slope = index.get("ma20_slope")
+    reasons = []
+    if change_20d is not None and change_20d <= ACUTE_DROP_20D:
+        reasons.append(f"近 20 日下跌 {abs(change_20d):.1f}%")
+    if change_5d is not None and change_5d <= ACUTE_DROP_5D:
+        reasons.append(f"近 5 日下跌 {abs(change_5d):.1f}%")
+    if (pct_vs_ma20 is not None and pct_vs_ma20 < 0
+            and ma20_slope is not None and ma20_slope < 0):
+        reasons.append("收盤跌破 MA20 且 MA20 斜率轉負")
+    if pct_vs_ma60 is not None and pct_vs_ma60 < 0:
+        reasons.append("收盤跌破 MA60")
+    if breadth and breadth.get("pct_stage4", 0) >= 0.35:
+        reasons.append(f"Stage 4 股票占 {breadth['pct_stage4']:.0%}")
+    # 至少兩個短期訊號同時出現，避免單一波動日就降低投入。
+    return len(reasons) >= 2, reasons
+
+
+def classify_direction(index: dict, br: dict) -> tuple[str, float, str, bool, list[str]]:
+    """回傳方向、投入比例、理由、急跌警示與警示理由。"""
+    alert, alert_reasons = risk_alert(index, br)
+    if not index.get("ok"):
+        return "neutral", EXPOSURE["neutral"], "加權指數下載失敗，保守視為觀望", False, []
+    if index["stage"] == 2 and br["pct_stage2"] >= BREADTH:
+        exposure = ALERT_EXPOSURE if alert else EXPOSURE["long"]
+        reason = f"大盤在上升期，且 {br['pct_stage2']:.0%} 的股票在上升期"
+        if alert:
+            reason += "；但出現短期急跌警示，先降低投入比例"
+        return "long", exposure, reason, alert, alert_reasons
+    if index["stage"] == 4 and br["pct_stage4"] >= BREADTH:
+        reason = f"大盤在下跌期，且 {br['pct_stage4']:.0%} 的股票在下跌期"
+        return "short", EXPOSURE["short"], reason, alert, alert_reasons
+    reason = (f"大盤為{index['stage_name']}，上升期股票占 {br['pct_stage2']:.0%}、"
+              f"下跌期占 {br['pct_stage4']:.0%}，方向不明確")
+    return "neutral", EXPOSURE["neutral"], reason, alert, alert_reasons
 
 
 def breadth() -> dict:
@@ -79,27 +143,22 @@ def main() -> None:
     idx = index_stage()
     br = breadth()
 
-    if not idx.get("ok"):
-        direction, reason = "neutral", "加權指數下載失敗，保守視為觀望"
-    elif idx["stage"] == 2 and br["pct_stage2"] >= BREADTH:
-        direction = "long"
-        reason = f"大盤在上升期，且 {br['pct_stage2']:.0%} 的股票在上升期"
-    elif idx["stage"] == 4 and br["pct_stage4"] >= BREADTH:
-        direction = "short"
-        reason = f"大盤在下跌期，且 {br['pct_stage4']:.0%} 的股票在下跌期"
-    else:
-        direction = "neutral"
-        reason = (f"大盤為{idx['stage_name']}，上升期股票占 {br['pct_stage2']:.0%}、"
-                  f"下跌期占 {br['pct_stage4']:.0%}，方向不明確")
+    direction, exposure, reason, alert, alert_reasons = classify_direction(idx, br)
 
     dump({
         "agent": "market",
         "index": idx,
         "breadth": br,
         "breadth_threshold": BREADTH,
+        "risk_alert": alert,
+        "risk_alert_reasons": alert_reasons,
+        "risk_alert_thresholds": {
+            "change_20d_pct": ACUTE_DROP_20D,
+            "change_5d_pct": ACUTE_DROP_5D,
+        },
         "direction": direction,
         "direction_label": {"long": "做多", "neutral": "觀望", "short": "偏空"}[direction],
-        "exposure": EXPOSURE[direction],
+        "exposure": exposure,
         "reason": reason,
     }, args.out)
 

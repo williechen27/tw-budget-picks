@@ -140,6 +140,8 @@ class Config:
     TRAILING_DRAWDOWN =  0.08
     MAX_HOLD_DAYS     =  90
     MIN_PROFIT_90D    =  0.05
+    # RS 基準可切換；預設維持加權指數，完成回測後再評估是否改用 0050 還原價。
+    RS_BENCHMARK      = "^TWII"
     # eval_stop 訊號 → 建議動作（P6 經回測驗證當出場訊號會大幅變差，維持只警示）
     SIGNAL_ACTIONS = {
         "P1": "全部賣出", "P2": "全部賣出", "P3": "賣出一半", "P4": "賣出一半",
@@ -1361,26 +1363,29 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
         mode_desc = {"fullmarket":"全市場","standard":"前200大","top50":"前50大","all":"全市場"}.get(mode,mode)
         log.info(f"【真實資料模式】{mode_desc}（{len(stocks)} 檔），{Config.YF_DOWNLOAD_WORKERS} 執行緒並行下載")
 
-        # 下載加權指數（作為 RS Line 基準）
-        log.info("下載加權指數 (^TWII)...")
+        # 下載 RS Line 基準；市場 Stage 判斷仍固定使用加權指數。
+        benchmark_symbol = Config.RS_BENCHMARK
+        log.info(f"下載 RS 基準 ({benchmark_symbol})...")
         dl = ParallelDownloader(Config.YF_DOWNLOAD_WORKERS)
-        bench = dl.download_index("^TWII")
+        bench = dl.download_index(benchmark_symbol)
 
         # ── 混合資料來源：Yahoo 為主，官方資料補當日缺口 ────────
         import tw_official as off
+        benchmark_code = off.INDEX_CODE if benchmark_symbol == "^TWII" else benchmark_symbol
         today_date = datetime.strptime(today, "%Y-%m-%d").date()
         store      = off.PriceStore(cache.conn)
         official   = off.OfficialDay(today_date)
         src_stats  = {"yahoo": 0, "official": 0, "missing": 0}
         if not bench.empty:
-            store.save(off.INDEX_CODE, bench, "yahoo")
+            store.save(benchmark_code, bench, "yahoo")
         yahoo_latest = bench.index[-1].date() if not bench.empty else None
-        if yahoo_latest != today_date and today_date.weekday() < 5:
+        if (benchmark_symbol == "^TWII" and yahoo_latest != today_date
+                and today_date.weekday() < 5):
             twii = official.twii_close()
-            hist = store.load(off.INDEX_CODE)
+            hist = store.load(benchmark_code)
             if twii and len(hist) >= 260:
                 bench = off.append_bar(hist, today_date, {"close": twii})[["close"]]
-                store.save(off.INDEX_CODE, bench.tail(1), "official")
+                store.save(benchmark_code, bench.tail(1), "official")
                 log.warning(f"⚠️ Yahoo 缺今日加權指數，改用證交所官方收盤 {twii:,.2f}")
             elif twii:
                 log.warning("⚠️ Yahoo 缺今日加權指數，但本機價格庫歷史不足，無法用官方資料補上")
@@ -1717,6 +1722,8 @@ if __name__ == "__main__":
     ap.add_argument("--output", default="output", help="輸出目錄（預設：./output）")
     ap.add_argument("--force",  action="store_true",
                      help="盤中測試用：略過收盤緩衝時間閘門（交易日/資料日期判斷仍會執行，不受影響）")
+    ap.add_argument("--rs-benchmark", choices=["twii", "0050"], default="twii",
+                    help="RS 基準：twii=加權指數（預設）、0050=0050 還原價")
     pg = ap.add_argument_group("持倉登記（不執行掃描）")
     pg.add_argument("--buy", nargs=2, metavar=("代號", "價格"), help="登記買進，例：--buy 2330 1050")
     pg.add_argument("--sell", nargs=2, metavar=("代號", "價格"),
@@ -1737,6 +1744,8 @@ if __name__ == "__main__":
     if args.positions:
         cmd_positions(args.output)
         sys.exit(0)
+
+    Config.RS_BENCHMARK = {"twii": "^TWII", "0050": "0050.TW"}[args.rs_benchmark]
 
     if args.demo:
         mode = "demo"

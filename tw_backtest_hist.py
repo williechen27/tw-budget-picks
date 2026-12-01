@@ -81,7 +81,11 @@ def load_prices(stocks: list[dict], refresh: bool) -> dict[str, pd.DataFrame]:
 
 
 def build_indicators(stocks, prices) -> dict[str, pd.DataFrame]:
-    bench = prices["^TWII"][["close"]]
+    benchmark = Config.RS_BENCHMARK
+    if benchmark not in prices:
+        print(f"⚠ 找不到 RS 基準 {benchmark}，改用 ^TWII")
+        benchmark = "^TWII"
+    bench = prices[benchmark][["close"]]
     out = {}
     for s in stocks:
         df = prices.get(s["yf"])
@@ -444,9 +448,12 @@ def compare_stops(ind, dates, meta, recs, target):
 def main():
     ap = argparse.ArgumentParser(description="Weinstein Stage 2 歷史回測")
     ap.add_argument("--refresh", action="store_true", help="重新下載股價")
+    ap.add_argument("--rs-benchmark", choices=["twii", "0050"], default="twii",
+                    help="RS 基準：twii=加權指數（預設）、0050=0050 還原價")
     ap.add_argument("--compare", action="store_true", help="比較選股排序變體（VARIANTS）")
     ap.add_argument("--stops", action="store_true", help="比較停損停利參數變體（STOP_VARIANTS）")
     args = ap.parse_args()
+    Config.RS_BENCHMARK = {"twii": "^TWII", "0050": "0050.TW"}[args.rs_benchmark]
 
     stocks = get_stock_list("standard")
     meta = {s["code"]: s for s in stocks}

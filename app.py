@@ -31,7 +31,8 @@ def run_step(script: str, *args: str) -> None:
         raise RuntimeError(f"{script} 執行失敗：\n{detail}")
 
 
-def run_pipeline(budget: float, mode: str, risk: str, want_short: bool) -> Path:
+def run_pipeline(budget: float, mode: str, risk: str, want_short: bool,
+                 rs_benchmark: str = "twii") -> Path:
     """執行原本的一鍵流程，回傳本次報告資料夾。"""
     run_dir = new_run_dir()
     run_step("data_check.py", "--out", str(run_dir / "data.json"))
@@ -41,7 +42,8 @@ def run_pipeline(budget: float, mode: str, risk: str, want_short: bool) -> Path:
     run_step("market_regime.py", "--out", str(run_dir / "market.json"))
     market = load(run_dir / "market.json")
     run_step("pick.py", "--mode", mode, "--direction", market["direction"],
-             *( ["--want-short"] if want_short else []), "--out", str(run_dir / "picks.json"))
+             *( ["--want-short"] if want_short else []), "--rs-benchmark", rs_benchmark,
+             "--out", str(run_dir / "picks.json"))
     risk_key = {"低（5%）": "low", "中（10%）": "mid", "高（20%）": "high"}[risk]
     max_loss = {"低（5%）": "5", "中（10%）": "10", "高（20%）": "20"}[risk]
     run_step("allocate.py", "--budget", str(budget), "--risk", risk_key,
@@ -66,11 +68,17 @@ def show_allocator() -> None:
     mode_label = st.radio("模式", ["混合", "ETF", "個股"], horizontal=True)
     risk = st.select_slider("可承受虧損", options=["低（5%）", "中（10%）", "高（20%）"], value="中（10%）")
     want_short = st.checkbox("大盤偏空時，允許模擬反向 ETF（最多投入 30%）")
+    rs_benchmark = st.selectbox(
+        "RS 相對強度基準", ["twii", "0050"],
+        format_func=lambda x: "加權指數（目前預設）" if x == "twii"
+        else "0050 還原價（實驗比較）",
+    )
     if st.button("產生配置建議", type="primary"):
         mode = {"混合": "mixed", "ETF": "etf", "個股": "stock"}[mode_label]
         with st.spinner("正在讀取資料並計算配置…"):
             try:
-                st.session_state["run_dir"] = str(run_pipeline(budget, mode, risk, want_short))
+                st.session_state["run_dir"] = str(run_pipeline(
+                    budget, mode, risk, want_short, rs_benchmark))
             except Exception as exc:
                 st.error(str(exc))
                 st.info("若尚未建立資料庫，請先執行：python tw_stage2_v5.py --force")

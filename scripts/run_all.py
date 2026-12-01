@@ -44,6 +44,8 @@ def main() -> None:
                     help="自訂可承受虧損 %%（預設依 --risk）")
     ap.add_argument("--want-short", action="store_true",
                     help="大盤偏空時，用反向 ETF 做空（預設空手）")
+    ap.add_argument("--rs-benchmark", choices=["twii", "0050"], default="twii",
+                    help="RS 基準：twii=加權指數（預設）、0050=0050 還原價")
     ap.add_argument("--refresh", action="store_true",
                     help="資料過期時先自動補抓（14:30 以後才會執行）")
     ap.add_argument("--open", action="store_true", help="完成後用瀏覽器打開報告")
@@ -66,7 +68,8 @@ def main() -> None:
     market = load(run / "market.json")
 
     step("③ 選股", "pick.py", "--mode", args.mode, "--direction", market["direction"],
-         *(["--want-short"] if args.want_short else []), "--out", f("picks.json"))
+         *(["--want-short"] if args.want_short else []),
+         "--rs-benchmark", args.rs_benchmark, "--out", f("picks.json"))
     step("④ 配置風控", "allocate.py", "--budget", str(args.budget), "--risk", args.risk,
          "--max-loss-pct", str(max_loss), "--market", f("market.json"),
          "--picks", f("picks.json"), "--out", f("alloc.json"))
