@@ -79,15 +79,14 @@ def show_allocator() -> None:
         else "0050 還原價（實驗比較）",
     )
     if st.button("產生配置建議", type="primary"):
-        mode = {"混合": "mixed", "ETF": "etf", "個股": "stock"}[mode_label]
-        with st.spinner("正在讀取資料並計算配置…"):
-            try:
-                st.session_state["run_dir"] = str(run_pipeline(
-                    budget, mode, risk, want_short, rs_benchmark))
-            except Exception as exc:
-                st.error(str(exc))
-                st.info("若尚未建立資料庫，請先執行：python tw_stage2_v5.py --force")
-                return
+            mode = {"混合": "mixed", "ETF": "etf", "個股": "stock"}[mode_label]
+            with st.spinner("正在讀取資料並計算配置…"):
+                try:
+                    st.session_state["run_dir"] = str(run_pipeline(
+                        budget, mode, risk, want_short, rs_benchmark))
+                except Exception as exc:
+                    st.warning(f"目前輸入的預算（{budget:,.0f} 元）在現行市場狀態與風控規則下無法完成配置：\n\n{exc}")
+                    return
     run_path = Path(st.session_state.get("run_dir", ""))
     if not run_path.exists():
         return
