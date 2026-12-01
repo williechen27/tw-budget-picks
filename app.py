@@ -87,8 +87,11 @@ def show_allocator() -> None:
                 except Exception as exc:
                     st.warning(f"目前輸入的預算（{budget:,.0f} 元）在現行市場狀態與風控規則下無法完成配置：\n\n{exc}")
                     return
-    run_path = Path(st.session_state.get("run_dir", ""))
-    if not run_path.exists():
+    run_dir = st.session_state.get("run_dir")
+    if not run_dir:
+        return
+    run_path = Path(run_dir)
+    if not run_path.is_dir():
         return
     data, market, alloc = load(run_path / "data.json"), load(run_path / "market.json"), load(run_path / "alloc.json")
     totals = alloc["totals"]
