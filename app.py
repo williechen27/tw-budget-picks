@@ -20,6 +20,11 @@ from common import UTF8_ENV, load, new_run_dir  # noqa: E402
 
 st.set_page_config(page_title="台股預算選股", page_icon="📊", layout="wide")
 
+# 確保雲端首次啟動時有資料庫
+DB_PATH = ROOT / "output" / "tw_weinstein.db"
+if not DB_PATH.exists():
+    with st.spinner("首次啟動，正在下載 95 檔台股近 2 年資料並建立資料庫（約需 30–60 秒）..."):
+        subprocess.run([sys.executable, str(ROOT / "tw_stage2_v5.py"), "--force"], cwd=ROOT, check=True)
 
 def run_step(script: str, *args: str) -> None:
     result = subprocess.run(
