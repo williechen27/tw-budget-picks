@@ -143,6 +143,10 @@ def main() -> None:
             o = build_order(inv, pool, "inverse")
             if o:
                 o["max_hold_days"] = SHORT_MAX_HOLD_DAYS
+                o["exit_conditions"] = [
+                    "持有達 20 個交易日就檢查並出場",
+                    "大盤轉回 Stage 1 或 Stage 2 就出場",
+                ]
                 orders.append(o)
             notes.append(f"偏空：反向 ETF 最多投入預算的 {SHORT_MAX_RATIO:.0%}，"
                          f"最多持有 {SHORT_MAX_HOLD_DAYS} 個交易日，大盤轉回 Stage 1/2 就出場。")

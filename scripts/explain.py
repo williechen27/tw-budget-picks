@@ -43,6 +43,10 @@ def build(run: Path, max_loss_pct: float | None) -> str:
     lines += ["", "## 為什麼這樣配置", ""]
     lines.append(f"- **大盤**：{market['reason']}。加權指數 {idx.get('close', '-')}，"
                  f"距 150 日均線 {idx.get('pct_vs_ma150', '-')}%，近 20 日 {idx.get('change_20d_pct', '-')}%。")
+    if market.get("risk_alert"):
+        alert_text = "、".join(market.get("risk_alert_reasons", [])) or "短期波動加劇"
+        lines.append(f"- **短期風險警示**：{alert_text}。這不是長期 Stage 改判，"
+                     "但系統會先降低投入比例。")
     if market["direction"] == "neutral":
         lines.append("- **觀望**代表方向不明確，所以只投入一半預算，另一半留著等更清楚的機會。")
     for o in orders:
