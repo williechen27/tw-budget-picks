@@ -55,7 +55,10 @@ if mp.get_start_method(allow_none=True) is None:
         pass
 
 import os, sys, time, sqlite3, argparse, warnings, logging, threading, subprocess
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+import json
 from pathlib import Path
 from typing import Optional
 import concurrent.futures
@@ -535,6 +538,38 @@ class ParallelDownloader:
         except Exception as e:
             log.warning(f"  指數下載失敗 {symbol}: {e}")
             return pd.DataFrame()
+
+def fetch_twse_taiex_history(as_of: date | None = None, months: int = 11) -> pd.DataFrame:
+    """讀取證交所公布的加權指數每日收盤價。"""
+    as_of = as_of or date.today()
+    rows = {}
+    for month in pd.period_range(end=as_of, periods=months, freq="M"):
+        url = (
+            "https://www.twse.com.tw/indicesReport/MI_5MINS_HIST"
+            f"?response=json&date={month.strftime('%Y%m')}01"
+        )
+        request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urlopen(request, timeout=5) as response:
+                payload = json.load(response)
+        except (URLError, TimeoutError, ValueError):
+            continue
+        for row in payload.get("data", []):
+            try:
+                year, month_number, day = map(int, row[0].split("/"))
+                trading_day = date(year + 1911, month_number, day)
+                close = float(row[4].replace(",", ""))
+            except (IndexError, TypeError, ValueError):
+                continue
+            if trading_day <= as_of and np.isfinite(close) and close > 0:
+                rows[trading_day] = close
+
+    if not rows:
+        return pd.DataFrame()
+    close = pd.Series(rows, name="close")
+    close.index = pd.to_datetime(close.index)
+    return close.sort_index().to_frame()
+
 
 # ══════════════════════════════════════════════════════════════
 #  技術指標計算（pandas 向量化 + 可選 ProcessPool）
@@ -1393,6 +1428,12 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
                 log.warning("⚠️ Yahoo 缺今日加權指數，官方資料也沒有今日收盤"
                             "（可能是休市、官方尚未公布，或網路中斷）")
 
+        if bench.empty and benchmark_symbol == "^TWII":
+            bench = fetch_twse_taiex_history(as_of=today_date, months=14)
+            if not bench.empty:
+                store.save(benchmark_code, bench, "official")
+                log.info("改用證交所加權指數歷史收盤價作為 RS 基準：%s 筆", len(bench))
+
         if bench.empty:
             log.error(
                 "❌ 無法下載加權指數\n"
@@ -1417,6 +1458,7 @@ def run(mode="standard", output_dir=OUTPUT_DIR, demo=False, force=False):
             log.info(f"📅 今天（{today}）沒有開盤資料，--force 改用最近交易日 {bench_latest} 分析。")
             today_date = bench_latest
             today = bench_latest.isoformat()
+            official = off.OfficialDay(today_date)
         elif bench_latest != today_date:
             if today_date.weekday() >= 5:  # 週六=5, 週日=6
                 log.info(
