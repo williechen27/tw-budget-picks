@@ -5,9 +5,12 @@
 """
 from __future__ import annotations
 
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
+from threading import Lock
 
 import streamlit as st
 
@@ -16,15 +19,53 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from analyze_symbol import render_html, run as analyze_symbol  # noqa: E402
-from common import UTF8_ENV, load, new_run_dir  # noqa: E402
+from common import DB_PATH, UTF8_ENV, load, new_run_dir  # noqa: E402
 
 st.set_page_config(page_title="台股預算選股", page_icon="📊", layout="wide")
 
-# 確保雲端首次啟動時有資料庫
-DB_PATH = ROOT / "output" / "tw_weinstein.db"
-if not DB_PATH.exists():
-    with st.spinner("首次啟動，正在下載 95 檔台股近 2 年資料並建立資料庫（約需 30–60 秒）..."):
-        subprocess.run([sys.executable, str(ROOT / "tw_stage2_v5.py"), "--force"], cwd=ROOT, check=True)
+@st.cache_resource
+def market_data_lock():
+    """同一台 Streamlit 主機上，一次只執行一個建庫程序。"""
+    return Lock()
+
+
+def has_market_data() -> bool:
+    if not DB_PATH.is_file():
+        return False
+    with closing(sqlite3.connect(f"{DB_PATH.as_uri()}?mode=ro", uri=True)) as conn:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='indicators'"
+        ).fetchone()
+        return bool(has_table and conn.execute(
+            "SELECT 1 FROM indicators WHERE date IS NOT NULL LIMIT 1"
+        ).fetchone())
+
+
+def ensure_market_data() -> bool:
+    with market_data_lock():
+        if has_market_data():
+            return True
+        with st.spinner("正在下載行情並建立選股資料庫，第一次可能需要數分鐘…"):
+            try:
+                subprocess.run(
+                    [sys.executable, str(ROOT / "tw_stage2_v5.py"), "--force"],
+                    cwd=ROOT, env=UTF8_ENV, encoding="utf-8", timeout=300, check=True,
+                )
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+                print(f"行情建庫失敗：{exc}", file=sys.stderr)
+                return False
+        return has_market_data()
+
+
+def market_data_ready() -> bool:
+    try:
+        if ensure_market_data():
+            return True
+    except sqlite3.Error as exc:
+        print(f"行情資料庫無法讀取：{exc}", file=sys.stderr)
+    st.error("目前無法載入選股行情。請稍後再次按下按鈕，系統會重試。")
+    return False
+
 
 def run_step(script: str, *args: str) -> None:
     result = subprocess.run(
@@ -79,14 +120,16 @@ def show_allocator() -> None:
         else "0050 還原價（實驗比較）",
     )
     if st.button("產生配置建議", type="primary"):
-            mode = {"混合": "mixed", "ETF": "etf", "個股": "stock"}[mode_label]
-            with st.spinner("正在讀取資料並計算配置…"):
-                try:
-                    st.session_state["run_dir"] = str(run_pipeline(
-                        budget, mode, risk, want_short, rs_benchmark))
-                except Exception as exc:
-                    st.warning(f"目前輸入的預算（{budget:,.0f} 元）在現行市場狀態與風控規則下無法完成配置：\n\n{exc}")
-                    return
+        if not market_data_ready():
+            return
+        mode = {"混合": "mixed", "ETF": "etf", "個股": "stock"}[mode_label]
+        with st.spinner("正在讀取資料並計算配置…"):
+            try:
+                st.session_state["run_dir"] = str(run_pipeline(
+                    budget, mode, risk, want_short, rs_benchmark))
+            except Exception as exc:
+                st.warning(f"目前輸入的預算（{budget:,.0f} 元）在現行市場狀態與風控規則下無法完成配置：\n\n{exc}")
+                return
     run_dir = st.session_state.get("run_dir")
     if not run_dir:
         return
@@ -121,6 +164,8 @@ def show_symbol() -> None:
     symbol = st.text_input("股票／ETF 代號", value="2330", max_chars=6)
     budget = st.number_input("模擬預算（元）", min_value=1.0, value=30000.0, step=1000.0, key="symbol_budget")
     if st.button("分析這檔標的", type="primary"):
+        if not market_data_ready():
+            return
         with st.spinner("正在分析…"):
             try:
                 st.session_state["symbol_result"] = analyze_symbol(symbol, budget)
