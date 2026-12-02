@@ -13,9 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import json
-import urllib.request
-from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -27,34 +24,6 @@ ACUTE_DROP_20D = -8.0       # 20 個交易日跌幅達 8% 以上
 ACUTE_DROP_5D = -5.0        # 5 個交易日跌幅達 5% 以上
 ALERT_EXPOSURE = 0.5        # 長期做多但短期急跌時，先降至半倉
 STAGE_NAMES = {1: "Stage 1 打底", 2: "Stage 2 上升", 3: "Stage 3 做頭", 4: "Stage 4 下跌"}
-
-
-def _fetch_twse_taiex_fallback() -> pd.DataFrame:
-    """當 Yahoo ^TWII 無法下載時，向台灣證交所（TWSE）公開 API 抓取近 10 個月加權指數收盤價。"""
-    rows = []
-    now = datetime.now()
-    for i in range(10, -1, -1):
-        target = now.replace(day=1) - timedelta(days=28 * i)
-        ym = target.strftime("%Y%m01")
-        url = f"https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date={ym}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-            for item in payload.get("data", []):
-                parts = item[0].strip().split("/")
-                if len(parts) == 3:
-                    dt_str = f"{int(parts[0]) + 1911}-{parts[1]}-{parts[2]}"
-                    close_val = float(item[4].replace(",", ""))
-                    rows.append((dt_str, close_val))
-        except Exception:
-            continue
-
-    if not rows:
-        return pd.DataFrame()
-    df = pd.DataFrame(rows, columns=["date", "close"]).drop_duplicates(subset=["date"])
-    df["date"] = pd.to_datetime(df["date"])
-    return df.sort_values("date").set_index("date")
 
 
 def _load_0050_fallback() -> pd.DataFrame:
@@ -91,7 +60,7 @@ def index_stage() -> dict:
     bench = tw.ParallelDownloader().download_index("^TWII")
     source = "^TWII"
     if bench.empty or len(bench) < 150:
-        bench = _fetch_twse_taiex_fallback()
+        bench = tw.fetch_twse_taiex_history()
         source = "TWSE（證交所備援）"
     if bench.empty or len(bench) < 150:
         bench = _load_0050_fallback()
